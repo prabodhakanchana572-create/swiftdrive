@@ -363,7 +363,7 @@ if (has_db_connection()) {
                COALESCE(SUM(bv.booking_volume), 0) AS booking_volume
         FROM vehicles v
         LEFT JOIN (
-            SELECT vehicle_id, COEALESCE(SUM(total_amount), 0) AS booking_volume
+            SELECT vehicle_id, COALESCE(SUM(total_amount), 0) AS booking_volume
             FROM bookings
             WHERE booking_status != 'cancelled'
             GROUP BY vehicle_id

@@ -322,6 +322,7 @@ if (!empty($all_bookings)) {
 }
 
 $featured_booking = $current_bookings[0] ?? null;
+$other_current_bookings = count($current_bookings) > 1 ? array_slice($current_bookings, 1) : [];
 
 $history_filter = strtolower(trim((string)($_GET['history'] ?? 'all')));
 if (!in_array($history_filter, ['all', 'completed', 'cancelled'], true)) {
@@ -472,6 +473,9 @@ require_once __DIR__ . '/../includes/header.php';
     border: 2px solid rgba(255, 255, 255, 0.18);
     background: #ffffff;
 }
+.other-bookings-toggle {
+    cursor: pointer;
+}
 .tracker-bar {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -576,31 +580,43 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         <?php endif; ?>
 
-        <!-- Current / Latest Active Booking Hero (1st image only) -->
+        <!-- Current / Latest Active Booking Hero -->
         <?php if ($featured_booking): ?>
             <?php
                 $fm = swiftdrive_build_booking_meta($featured_booking, $user_reviews_by_booking);
                 $f_st = $fm['status_lc'];
+
                 $step_requested = 'is-done';
-                $step_confirmed = in_array($f_st, ['confirmed', 'active'], true) ? 'is-done' : 'is-active';
+                $step_confirmed = ($f_st === 'active') ? 'is-done' : (($f_st === 'confirmed') ? 'is-active' : '');
                 $step_pickup    = ($f_st === 'active') ? 'is-active' : '';
                 $step_return    = '';
+
+                $hero_badge_class = match ($f_st) {
+                    'confirmed' => 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+                    'active'    => 'bg-success-subtle text-success border border-success-subtle',
+                    default     => 'bg-light text-secondary border border-secondary-subtle',
+                };
             ?>
             <section class="current-rental-hero mb-4">
                 <div class="p-4 p-lg-5">
                     <div class="row g-4 align-items-center">
                         <div class="col-lg-8">
                             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                                <span class="badge rounded-pill bg-success-subtle text-success px-3 py-1 fw-semibold">
+                                <span class="badge rounded-pill <?= $hero_badge_class ?> px-3 py-1 fw-semibold">
                                     &bull; <?= htmlspecialchars($fm['status_lbl']) ?>
                                 </span>
                                 <span class="font-monospace small text-white-50">
                                     <?= htmlspecialchars((string)($featured_booking['booking_ref'] ?? '')) ?>
                                 </span>
-                                <?php if (count($current_bookings) > 1): ?>
-                                    <span class="badge rounded-pill bg-white bg-opacity-10 text-white border border-white border-opacity-25">
-                                        +<?= count($current_bookings) - 1 ?> more active/pending
-                                    </span>
+                                <?php if (!empty($other_current_bookings)): ?>
+                                    <button type="button"
+                                            class="badge rounded-pill bg-white bg-opacity-10 text-white border border-white border-opacity-25 other-bookings-toggle"
+                                            data-bs-toggle="collapse"
+                                            data-bs-target="#otherCurrentBookingsCollapse"
+                                            aria-expanded="true"
+                                            aria-controls="otherCurrentBookingsCollapse">
+                                        +<?= count($other_current_bookings) ?> more active/pending
+                                    </button>
                                 <?php endif; ?>
                             </div>
 
@@ -654,21 +670,88 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div>
                             <div class="tracker-step-line <?= $step_confirmed ?>"></div>
-                            <div class="small fw-bold text-dark">&bull; Confirmed</div>
+                            <div class="small fw-bold <?= $step_confirmed === '' ? 'text-muted' : 'text-dark' ?>">
+                                <?= $step_confirmed === 'is-done' ? '&#10003; Confirmed' : '&bull; Confirmed' ?>
+                            </div>
                             <div class="small text-muted"><?= $f_st === 'pending' ? 'Awaiting depot' : 'Ready for handover' ?></div>
                         </div>
                         <div>
                             <div class="tracker-step-line <?= $step_pickup ?>"></div>
-                            <div class="small fw-bold text-dark">&bull; Pickup</div>
+                            <div class="small fw-bold <?= $step_pickup === '' ? 'text-muted' : 'text-dark' ?>">&bull; Pickup</div>
                             <div class="small text-muted"><?= htmlspecialchars((string)($featured_booking['pickup_branch'] ?? 'Negombo')) ?></div>
                         </div>
                         <div>
                             <div class="tracker-step-line <?= $step_return ?>"></div>
-                            <div class="small fw-bold text-dark">&bull; Return</div>
+                            <div class="small fw-bold text-muted">&bull; Return</div>
                             <div class="small text-muted"><?= htmlspecialchars((string)($featured_booking['return_date'] ?? '')) ?></div>
                         </div>
                     </div>
                 </div>
+
+                <?php if (!empty($other_current_bookings)): ?>
+                    <div class="collapse show bg-white text-dark border-top" id="otherCurrentBookingsCollapse">
+                        <div class="px-4 px-lg-5 py-3">
+                            <div class="small fw-bold text-secondary mb-2">Other active / pending reservations (<?= count($other_current_bookings) ?>)</div>
+                            <div class="d-flex flex-column gap-2">
+                                <?php foreach ($other_current_bookings as $ob): ?>
+                                    <?php
+                                        $om = swiftdrive_build_booking_meta($ob, $user_reviews_by_booking);
+                                        $ob_st = $om['status_lc'];
+                                        $ob_badge = match ($ob_st) {
+                                            'confirmed' => 'bg-warning-subtle text-warning-emphasis border-warning-subtle',
+                                            'active'    => 'bg-success-subtle text-success border-success-subtle',
+                                            default     => 'bg-light text-secondary border-secondary-subtle',
+                                        };
+                                    ?>
+                                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 p-3 rounded-3 border bg-light-subtle">
+                                        <div class="d-flex align-items-center gap-3">
+                                            <img src="<?= htmlspecialchars($om['img_src']) ?>"
+                                                 alt="<?= htmlspecialchars((string)($ob['make'] ?? '') . ' ' . (string)($ob['model'] ?? '')) ?>"
+                                                 style="width: 96px; height: 60px; object-fit: cover;"
+                                                 class="rounded-2 border bg-white flex-shrink-0"
+                                                 onerror="this.onerror=null;this.src='../assets/images/fleet/suzuki-alto.jpeg';">
+                                            <div>
+                                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                                    <span class="badge rounded-pill border <?= $ob_badge ?> px-2 py-0 small">
+                                                        &bull; <?= htmlspecialchars($om['status_lbl']) ?>
+                                                    </span>
+                                                    <span class="font-monospace small text-muted">
+                                                        <?= htmlspecialchars((string)($ob['booking_ref'] ?? '')) ?>
+                                                    </span>
+                                                    <strong class="text-dark">
+                                                        <?= htmlspecialchars((string)($ob['make'] ?? '') . ' ' . (string)($ob['model'] ?? '')) ?>
+                                                    </strong>
+                                                </div>
+                                                <div class="small text-secondary mt-1">
+                                                    <?= htmlspecialchars((string)($ob['pickup_date'] ?? '')) ?> &rarr; <?= htmlspecialchars((string)($ob['return_date'] ?? '')) ?> (<?= $om['days'] ?>d)
+                                                    &bull; <?= htmlspecialchars((string)($ob['pickup_branch'] ?? 'Negombo City Branch')) ?>
+                                                    &bull; <strong class="text-dark">LKR <?= number_format($om['total_cost'], 0) ?></strong>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <?php if ($om['can_cancel']): ?>
+                                                <form method="POST" action="customer.php" class="d-inline mb-0" onsubmit="return confirm('Cancel this pending booking?');">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                                                    <input type="hidden" name="action" value="cancel_booking">
+                                                    <input type="hidden" name="booking_id" value="<?= $om['bid'] ?>">
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                                                        Cancel
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary btn-sm rounded-pill px-3 btn-open-voucher"
+                                                    data-voucher='<?= htmlspecialchars(json_encode($om['voucher_payload'], JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
+                                                Voucher
+                                            </button>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </section>
         <?php else: ?>
             <section class="history-card p-4 mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
@@ -680,7 +763,7 @@ require_once __DIR__ . '/../includes/header.php';
             </section>
         <?php endif; ?>
 
-        <!-- Past Rentals Table (Clickable rows open full detail card/modal) -->
+        <!-- Past Rentals Table -->
         <section class="history-card p-4 p-lg-5 mb-5">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
@@ -761,7 +844,7 @@ require_once __DIR__ . '/../includes/header.php';
             <?php endif; ?>
         </section>
 
-        <!-- Inline Full History Card Section (updates when clicking a row or View card ->) -->
+        <!-- Inline Full History Card Section -->
         <section class="history-card p-4 p-lg-5 mb-5 d-none" id="history-detail">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
                 <div class="d-flex align-items-center gap-2">
@@ -829,67 +912,66 @@ require_once __DIR__ . '/../includes/header.php';
 
         <!-- Estimator Section -->
         <div class="mt-4">
-            <!-- Interactive Live Rate & Penalty Estimator (Synced with Admin Rates) -->
-        <section class="py-5 border-top" id="rate-estimator">
-            <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
-                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
-                    <div>
-                        <span class="badge bg-warning-subtle text-dark border px-3 py-1 rounded-pill small fw-bold mb-1">TRANSPARENT PRICING</span>
-                        <h2 class="fw-bold mb-0" style="color: #0f3b57;">Live Trip &amp; Return Fee Estimator</h2>
-                        <div class="small text-muted">
-                            Active rates: <?= (int)$active_rates['free_km_per_day'] ?> km/day free &bull;
-                            LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?>/extra km &bull;
-                            LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
+            <section class="py-5 border-top" id="rate-estimator">
+                <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+                        <div>
+                            <span class="badge bg-warning-subtle text-dark border px-3 py-1 rounded-pill small fw-bold mb-1">TRANSPARENT PRICING</span>
+                            <h2 class="fw-bold mb-0" style="color: #0f3b57;">Live Trip &amp; Return Fee Estimator</h2>
+                            <div class="small text-muted">
+                                Active rates: <?= (int)$active_rates['free_km_per_day'] ?> km/day free &bull;
+                                LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?>/extra km &bull;
+                                LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
+                            </div>
+                        </div>
+                        <span class="badge bg-success-subtle text-success border px-3 py-2 rounded-pill" id="ratesSyncBadge">
+                            <i class="bi bi-broadcast me-1"></i> Live Rates Synced
+                        </span>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label for="est_daily_rate" class="form-label small fw-semibold">Daily Rate (LKR)</label>
+                            <input type="number" id="est_daily_rate" class="form-control" value="9500" min="1000" step="500">
+                        </div>
+                        <div class="col-md-2">
+                            <label for="est_days" class="form-label small fw-semibold">Rental Days</label>
+                            <input type="number" id="est_days" class="form-control" value="3" min="1" max="60">
+                        </div>
+                        <div class="col-md-2">
+                            <label for="est_km_driven" class="form-label small fw-semibold">Total KM Driven</label>
+                            <input type="number" id="est_km_driven" class="form-control" value="500" min="0" step="10">
+                        </div>
+                        <div class="col-md-2">
+                            <label for="est_late_hours" class="form-label small fw-semibold">Late Hours</label>
+                            <input type="number" id="est_late_hours" class="form-control" value="0" min="0" max="72">
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="est_super_cdw">
+                                <label class="form-check-label small fw-semibold" for="est_super_cdw">
+                                    Super CDW (+LKR <?= number_format((float)$active_rates['super_cdw_daily_lkr'], 0) ?>/day)
+                                </label>
+                            </div>
                         </div>
                     </div>
-                    <span class="badge bg-success-subtle text-success border px-3 py-2 rounded-pill" id="ratesSyncBadge">
-                        <i class="bi bi-broadcast me-1"></i> Live Rates Synced
-                    </span>
-                </div>
 
-                <div class="row g-3">
-                    <div class="col-md-3">
-                        <label for="est_daily_rate" class="form-label small fw-semibold">Daily Rate (LKR)</label>
-                        <input type="number" id="est_daily_rate" class="form-control" value="9500" min="1000" step="500">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_days" class="form-label small fw-semibold">Rental Days</label>
-                        <input type="number" id="est_days" class="form-control" value="3" min="1" max="60">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_km_driven" class="form-label small fw-semibold">Total KM Driven</label>
-                        <input type="number" id="est_km_driven" class="form-control" value="500" min="0" step="10">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_late_hours" class="form-label small fw-semibold">Late Hours</label>
-                        <input type="number" id="est_late_hours" class="form-control" value="0" min="0" max="72">
-                    </div>
-                    <div class="col-md-3 d-flex align-items-end">
-                        <div class="form-check form-switch mb-2">
-                            <input class="form-check-input" type="checkbox" id="est_super_cdw">
-                            <label class="form-check-label small fw-semibold" for="est_super_cdw">
-                                Super CDW (+LKR <?= number_format((float)$active_rates['super_cdw_daily_lkr'], 0) ?>/day)
-                            </label>
+                    <div class="row g-3 mt-3 pt-3 border-top align-items-center">
+                        <div class="col-sm-4">
+                            <div class="small text-muted">Estimated Base + CDW</div>
+                            <div class="fs-5 fw-bold" style="color: #0f3b57;" id="est_base_out">LKR 28,500</div>
+                        </div>
+                        <div class="col-sm-4">
+                            <div class="small text-muted">Estimated Extra KM &amp; Late Fees</div>
+                            <div class="fs-5 fw-bold text-danger" id="est_fees_out">LKR 3,250</div>
+                        </div>
+                        <div class="col-sm-4 text-sm-end">
+                            <div class="small text-muted">Est. Deposit (<?= (float)$active_rates['deposit_rate_pct'] ?>%)</div>
+                            <div class="fs-5 fw-bold text-primary" id="est_deposit_out">LKR 5,700</div>
                         </div>
                     </div>
                 </div>
-
-                <div class="row g-3 mt-3 pt-3 border-top align-items-center">
-                    <div class="col-sm-4">
-                        <div class="small text-muted">Estimated Base + CDW</div>
-                        <div class="fs-5 fw-bold" style="color: #0f3b57;" id="est_base_out">LKR 28,500</div>
-                    </div>
-                    <div class="col-sm-4">
-                        <div class="small text-muted">Estimated Extra KM &amp; Late Fees</div>
-                        <div class="fs-5 fw-bold text-danger" id="est_fees_out">LKR 3,250</div>
-                    </div>
-                    <div class="col-sm-4 text-sm-end">
-                        <div class="small text-muted">Est. Deposit (<?= (float)$active_rates['deposit_rate_pct'] ?>%)</div>
-                        <div class="fs-5 fw-bold text-primary" id="est_deposit_out">LKR 5,700</div>
-                    </div>
-                </div>
-            </div>
-        </section>
+            </section>
         </div>
     </div>
 </main>
@@ -1079,10 +1161,35 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="small text-muted" id="v_notes"></div>
                 </div>
             </div>
+            <div class="modal-footer no-print">
+                <button type="button" class="btn btn-light border rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary rounded-pill px-4" onclick="window.print();">
+                    <i class="bi bi-printer me-1"></i> Print Voucher
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
 (() => {
     const fmt = (v) => 'LKR ' + Math.round(Number(v) || 0).toLocaleString('en-US');
+
+    // Fallback collapse toggle in case Bootstrap JS isn't loaded or is delayed
+    document.querySelectorAll('.other-bookings-toggle').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            const targetSel = btn.getAttribute('data-bs-target') || '#otherCurrentBookingsCollapse';
+            const panel = document.querySelector(targetSel);
+            if (!panel) return;
+            if (window.bootstrap && window.bootstrap.Collapse) {
+                return;
+            }
+            e.preventDefault();
+            const isOpen = panel.classList.contains('show');
+            panel.classList.toggle('show', !isOpen);
+            btn.setAttribute('aria-expanded', String(!isOpen));
+        });
+    });
 
     const voucherEl = document.getElementById('voucherModal');
     const voucherModal = (voucherEl && window.bootstrap) ? new bootstrap.Modal(voucherEl) : null;
@@ -1266,8 +1373,6 @@ require_once __DIR__ . '/../includes/header.php';
             document.querySelectorAll('.history-row').forEach((r) => r.classList.toggle('is-selected', r === row));
         }
         populateInlineCard(d);
-
-        document.querySelectorAll('.history-row').forEach((r) => r.classList.toggle('is-selected', r === row));
 
         document.getElementById('hd_category').textContent = d.category || 'Fleet';
         const badge = document.getElementById('hd_status_badge');
