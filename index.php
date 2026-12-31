@@ -451,12 +451,20 @@ require_once __DIR__ . '/includes/header.php';
                 $has_app = (bool)db_fetch_one(
                     "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'is_approved' LIMIT 1"
                 );
-                $sql_rev = "SELECT r.rating, r.title, r.comment, u.full_name, v.make, v.model, v.category
+                $has_title = (bool)db_fetch_one(
+                    "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'title' LIMIT 1"
+                );
+                $has_created = (bool)db_fetch_one(
+                    "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'reviews' AND column_name = 'created_at' LIMIT 1"
+                );
+                $title_sel = $has_title ? "r.title" : "'' AS title";
+                $order_sql = $has_created ? " ORDER BY r.created_at DESC, r.id DESC" : " ORDER BY r.id DESC";
+                $sql_rev = "SELECT r.rating, {$title_sel}, r.comment, r.is_approved, u.full_name, v.make, v.model, v.category
                             FROM reviews r
                             LEFT JOIN users u ON u.id = r.user_id
                             LEFT JOIN vehicles v ON v.id = r.vehicle_id"
                             . ($has_app ? " WHERE COALESCE(r.is_approved, 1) = 1" : "")
-                            . " ORDER BY r.id DESC LIMIT 3";
+                            . $order_sql . " LIMIT 3";
                 $live_reviews = db_fetch_all($sql_rev) ?: [];
             }
         }

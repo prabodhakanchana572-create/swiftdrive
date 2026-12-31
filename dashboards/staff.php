@@ -394,7 +394,7 @@ if (has_db_connection()) {
         FROM bookings b
         JOIN users u ON b.user_id = u.id
         JOIN vehicles v ON b.vehicle_id = v.id
-        ORDER BY b.pickup_date ASC
+        ORDER BY b.id DESC, b.created_at DESC
     ");
 
     if (swiftdrive_staff_has_table('inquiries')) {
