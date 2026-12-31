@@ -23,10 +23,16 @@
     --brand-border-strong: #cbd5e1;
     --brand-bg-subtle: #f8fafc;
 
-    /* Text Hierarchy */
+    /* Text Hierarchy (tuned for high readability with coastal-navy palette) */
     --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #64748b;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+
+    /* Bootstrap 5.3 Global Text Overrides */
+    --bs-body-color: var(--text-primary);
+    --bs-secondary-color: var(--text-secondary);
+    --bs-secondary-rgb: 51, 65, 85;
+    --bs-emphasis-color: var(--brand-navy);
 
     /* Semantic Status Colors */
     --brand-success: #10b981;
@@ -68,6 +74,15 @@ body {
     display: flex;
     flex-direction: column;
     -webkit-font-smoothing: antialiased;
+}
+
+/* Site-Wide Text Visibility Overrides */
+.text-secondary {
+    color: var(--text-secondary) !important;
+}
+
+.text-muted {
+    color: var(--text-muted) !important;
 }
 
 /* Brand Logo Badge */
@@ -952,7 +967,6 @@ main #heroSliderCarousel.hero-banner-wrapper,
         transition: none !important;
     }
 }
-
 
 /* Customer Portal Workspace */
 .customer-workspace-wrap { max-width: 1120px; }

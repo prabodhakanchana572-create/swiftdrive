@@ -25,22 +25,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $full_name = trim((string)($_POST['full_name'] ?? ''));
         $email = strtolower(trim((string)($_POST['email'] ?? '')));
         $phone = trim((string)($_POST['phone'] ?? ''));
-        $licence = trim((string)($_POST['driving_licence_number'] ?? ''));
+        $licence = strtoupper(trim((string)($_POST['driving_licence_number'] ?? '')));
         $password = (string)($_POST['password'] ?? '');
         $confirm_password = (string)($_POST['confirm_password'] ?? '');
 
         $errors = [];
-        if ($full_name === '' || $email === '' || $password === '') {
-            $errors[] = 'Please fill in all required fields.';
+
+        // Full Name validation: required, 2-100 chars, letters/spaces/common name punctuation
+        if ($full_name === '') {
+            $errors[] = 'Full name is required.';
+        } elseif (mb_strlen($full_name) < 2 || mb_strlen($full_name) > 100) {
+            $errors[] = 'Full name must be between 2 and 100 characters.';
+        } elseif (!preg_match('/^[\p{L}\s.\'-]+$/u', $full_name)) {
+            $errors[] = 'Full name can only contain letters, spaces, dots, apostrophes, and hyphens.';
         }
-        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+
+        // Email validation: required, valid format, max length
+        if ($email === '') {
+            $errors[] = 'Email address is required.';
+        } elseif (strlen($email) > 150 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Please enter a valid email address.';
+        }
+
+        // Phone validation: optional, supports 10-digit local (e.g. 0771234567) or international (+94771234567 / 7-15 digits)
+        $phone_digits = preg_replace('/\D+/', '', $phone);
+        if ($phone !== '') {
+            if (!preg_match('/^\+?[0-9\s()-]{7,20}$/', $phone)) {
+                $errors[] = 'Phone number contains invalid characters.';
+            } elseif (str_starts_with($phone, '0') && strlen($phone_digits) !== 10) {
+                $errors[] = 'Local phone numbers starting with 0 must be exactly 10 digits.';
+            } elseif (strlen($phone_digits) < 7 || strlen($phone_digits) > 15) {
+                $errors[] = 'Phone number must have between 7 and 15 digits (10 digits for local numbers).';
+            }
+        }
+
+        // Driving licence validation: optional, clean alphanumeric/hyphen/slash format
+        if ($licence !== '') {
+            if (strlen($licence) < 5 || strlen($licence) > 30 || !preg_match('/^[A-Z0-9\s\/-]+$/', $licence)) {
+                $errors[] = 'Driving licence number must be 5 to 30 characters (letters, numbers, hyphens, or slashes).';
+            }
+        }
+
+        // Password validation: required, min 8 chars, at least 1 letter and 1 number, matches confirmation
+        if ($password === '') {
+            $errors[] = 'Password is required.';
+        } elseif (strlen($password) < 8) {
+            $errors[] = 'Password must be at least 8 characters.';
+        } elseif (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            $errors[] = 'Password must include at least one letter and one number.';
         }
         if ($password !== $confirm_password) {
             $errors[] = 'Passwords do not match.';
-        }
-        if (strlen($password) < 6) {
-            $errors[] = 'Password must be at least 6 characters.';
         }
 
         if (empty($errors)) {
@@ -102,37 +137,43 @@ require_once __DIR__ . '/includes/header.php';
                 <p class="text-secondary small">Rent your car faster, earn loyalty discounts, and track reservations.</p>
             </div>
 
-            <form action="register.php" method="POST">
+            <form action="register.php" method="POST" novalidate id="registerForm">
                 <?= csrf_field() ?>
                 <div class="mb-3">
                     <label class="form-label small fw-bold text-secondary">Full Name *</label>
-                    <input type="text" class="form-control" name="full_name" value="<?= htmlspecialchars($full_name) ?>" placeholder="e.g. Ruwan Wickramasinghe" required>
+                    <input type="text" class="form-control" name="full_name" value="<?= htmlspecialchars($full_name) ?>"
+                           placeholder="e.g. Ruwan Wickramasinghe" minlength="2" maxlength="100" required>
                 </div>
 
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-secondary">Email Address *</label>
-                        <input type="email" class="form-control" name="email" value="<?= htmlspecialchars($email) ?>" placeholder="name@example.com" required>
+                        <input type="email" class="form-control" name="email" value="<?= htmlspecialchars($email) ?>"
+                               placeholder="name@example.com" maxlength="150" required>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-secondary">Phone / WhatsApp</label>
-                        <input type="text" class="form-control" name="phone" value="<?= htmlspecialchars($phone) ?>" placeholder="+94 77 000 0000">
+                        <input type="tel" class="form-control" name="phone" id="phoneInput" value="<?= htmlspecialchars($phone) ?>"
+                               placeholder="07X XXX XXXX or +94 7X XXX XXXX" maxlength="20">
                     </div>
                 </div>
 
                 <div class="mb-3">
                     <label class="form-label small fw-bold text-secondary">Driving Licence Number (Sri Lankan or IDP)</label>
-                    <input type="text" class="form-control" name="driving_licence_number" value="<?= htmlspecialchars($licence) ?>" placeholder="e.g. WP-B1234567 or International Permit ID">
+                    <input type="text" class="form-control" name="driving_licence_number" value="<?= htmlspecialchars($licence) ?>"
+                           placeholder="e.g. WP-B1234567 or International Permit ID" minlength="5" maxlength="30">
                 </div>
 
                 <div class="row g-3 mb-4">
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-secondary">Password *</label>
-                        <input type="password" class="form-control" name="password" placeholder="At least 6 characters" required>
+                        <input type="password" class="form-control" name="password" id="passwordInput"
+                               placeholder="Min 8 chars, letter &amp; number" minlength="8" required>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-secondary">Confirm Password *</label>
-                        <input type="password" class="form-control" name="confirm_password" placeholder="Re-enter password" required>
+                        <input type="password" class="form-control" name="confirm_password" id="confirmPasswordInput"
+                               placeholder="Re-enter password" minlength="8" required>
                     </div>
                 </div>
 
@@ -147,5 +188,89 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </div>
 </main>
+
+<script>
+(() => {
+    const form = document.getElementById('registerForm');
+    if (!form) return;
+
+    const fullName = form.querySelector('[name="full_name"]');
+    const email = form.querySelector('[name="email"]');
+    const phone = form.querySelector('[name="phone"]');
+    const licence = form.querySelector('[name="driving_licence_number"]');
+    const password = form.querySelector('[name="password"]');
+    const confirmPassword = form.querySelector('[name="confirm_password"]');
+
+    function setInvalid(el, msg) {
+        el.classList.add('is-invalid');
+        let fb = el.parentElement.querySelector('.invalid-feedback');
+        if (!fb) {
+            fb = document.createElement('div');
+            fb.className = 'invalid-feedback';
+            el.parentElement.appendChild(fb);
+        }
+        fb.textContent = msg;
+    }
+
+    function clearInvalid(el) {
+        el.classList.remove('is-invalid');
+        const fb = el.parentElement.querySelector('.invalid-feedback');
+        if (fb) fb.remove();
+    }
+
+    form.addEventListener('submit', (e) => {
+        let valid = true;
+        [fullName, email, phone, licence, password, confirmPassword].forEach(clearInvalid);
+
+        const nameVal = fullName.value.trim();
+        if (nameVal.length < 2 || nameVal.length > 100) {
+            setInvalid(fullName, 'Full name must be 2 to 100 characters.');
+            valid = false;
+        }
+
+        const emailVal = email.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+            setInvalid(email, 'Please enter a valid email address.');
+            valid = false;
+        }
+
+        const phoneVal = phone.value.trim();
+        const digits = phoneVal.replace(/\D+/g, '');
+        if (phoneVal !== '') {
+            if (!/^\+?[0-9\s()-]{7,20}$/.test(phoneVal)) {
+                setInvalid(phone, 'Phone number contains invalid characters.');
+                valid = false;
+            } else if (phoneVal.startsWith('0') && digits.length !== 10) {
+                setInvalid(phone, 'Local phone numbers starting with 0 must be 10 digits.');
+                valid = false;
+            } else if (digits.length < 7 || digits.length > 15) {
+                setInvalid(phone, 'Phone number must be 7 to 15 digits (10 for local).');
+                valid = false;
+            }
+        }
+
+        const licVal = licence.value.trim();
+        if (licVal !== '' && (!/^[A-Za-z0-9\s\/-]{5,30}$/.test(licVal))) {
+            setInvalid(licence, 'Licence must be 5 to 30 alphanumeric characters.');
+            valid = false;
+        }
+
+        const pwVal = password.value;
+        if (pwVal.length < 8 || !/[A-Za-z]/.test(pwVal) || !/[0-9]/.test(pwVal)) {
+            setInvalid(password, 'Password must be at least 8 characters with a letter and a number.');
+            valid = false;
+        }
+
+        if (pwVal !== confirmPassword.value) {
+            setInvalid(confirmPassword, 'Passwords do not match.');
+            valid = false;
+        }
+
+        if (!valid) {
+            e.preventDefault();
+        }
+    });
+})();
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>

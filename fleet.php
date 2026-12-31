@@ -190,6 +190,41 @@ $build_fleet_url = function(array $overrides) use ($query_base, $cat_filter, $tr
     return 'fleet.php?' . http_build_query($params);
 };
 
+$free_km_per_day = 100;
+$calc_file = __DIR__ . '/includes/rental_calculator.php';
+if (file_exists($calc_file)) {
+    require_once $calc_file;
+}
+if (function_exists('swiftdrive_load_merged_rates')) {
+    $merged_rates = swiftdrive_load_merged_rates(true);
+    if (isset($merged_rates['free_km_per_day']) && (float)$merged_rates['free_km_per_day'] > 0) {
+        $free_km_per_day = (float)$merged_rates['free_km_per_day'];
+    }
+} elseif ($db_connected) {
+    try {
+        $row = db_fetch_one("SELECT free_km_per_day FROM rate_settings WHERE id = 1 LIMIT 1");
+        if (is_array($row) && isset($row['free_km_per_day']) && (float)$row['free_km_per_day'] > 0) {
+            $free_km_per_day = (float)$row['free_km_per_day'];
+        }
+    } catch (Throwable $e) {
+        // Fallback to default
+    }
+}
+
+if (isset($_GET['ajax_rates']) && $_GET['ajax_rates'] === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    echo json_encode([
+        'ok' => true,
+        'source' => function_exists('swiftdrive_load_merged_rates') ? 'swiftdrive_load_merged_rates' : 'db.rate_settings',
+        'rates' => [
+            'free_km_per_day' => (float)$free_km_per_day,
+        ],
+        'free_km_per_day' => (float)$free_km_per_day,
+    ]);
+    exit;
+}
+
 $canonical_map = swiftdrive_fleet_image_map();
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -260,8 +295,8 @@ require_once __DIR__ . '/includes/header.php';
             <span class="text-muted small fw-medium" id="fleet_count_display">
                 Showing <?= $vehicle_count ?> vehicle<?= $vehicle_count === 1 ? '' : 's' ?>
             </span>
-            <span class="text-muted small">
-                All rentals include 100 km/day free mileage, 24/7 breakdown recovery &amp; standard CDW.
+            <span class="text-muted small" id="fleet_mileage_notice">
+                All rentals include <?= (int)$free_km_per_day ?> km/day free mileage, 24/7 breakdown recovery &amp; standard CDW.
             </span>
         </div>
 
@@ -396,16 +431,49 @@ require_once __DIR__ . '/includes/header.php';
         });
     }
 
+    function updateMileageNotice(km) {
+        const n = Number(km || 0);
+        if (!Number.isFinite(n) || n <= 0) return;
+        const notice = document.getElementById('fleet_mileage_notice');
+        if (notice) {
+            notice.textContent = 'All rentals include ' + Math.round(n) + ' km/day free mileage, 24/7 breakdown recovery & standard CDW.';
+        }
+    }
+
+    async function pollRates() {
+        try {
+            const res = await fetch('fleet.php?ajax_rates=1&_=' + Date.now(), { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data && data.ok) {
+                const km = data.rates?.free_km_per_day ?? data.free_km_per_day ?? 0;
+                updateMileageNotice(km);
+            }
+        } catch (_) {}
+    }
+
     async function pollAvailability() {
         try {
             const res = await fetch('includes/api_fleet_availability.php?public=1&_=' + Date.now(), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
-            if (data && data.ok && Array.isArray(data.vehicles)) {
-                applyLiveFleet(data.vehicles);
+            if (data && data.ok) {
+                const km = Number(
+                    data.free_km_per_day ??
+                    data.rates?.free_km_per_day ??
+                    data.settings?.free_km_per_day ??
+                    0
+                );
+                updateMileageNotice(km);
+                if (Array.isArray(data.vehicles)) {
+                    applyLiveFleet(data.vehicles);
+                }
             }
         } catch (_) {}
     }
+
+    pollRates();
+    setInterval(pollRates, 2500);
 
     pollAvailability();
     setInterval(pollAvailability, 2500);

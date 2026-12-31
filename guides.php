@@ -15,7 +15,7 @@ $posts = [];
 $fallback_posts = [
     [
         'id' => 1,
-        'title' => 'Essential Guide to Driving in Sri Lanka: Rules, Permits & Negombo Routes',
+        'title' => 'Essential Guide to Driving in Sri Lanka: Rules, Permits',
         'slug' => 'driving-in-sri-lanka-rules-permits-negombo',
         'excerpt' => 'Everything international visitors need to know about Sri Lankan driving licences, driving on the left, speed limits, expressway tolls, and popular day routes from Negombo.',
         'author' => 'Kapila Wijesinghe',
@@ -172,7 +172,7 @@ TXT
         'slug' => 'southern-expressway-e01-galle-fort-mirissa-guide',
         'excerpt' => 'Take the E01 expressway from Negombo/BIA down to Galle Fort, Unawatuna, and Mirissa—toll prep, rampart walks, and beach parking tips.',
         'author' => 'Dilshan Fernando',
-        'cover_image' => 'assets/images/guide/guide-3.jpeg',
+        'cover_image' => 'assets/images/guide/location-3.jpeg',
         'category' => 'Coastal Routes',
         'reading_time_mins' => 5,
         'quick_facts' => [
@@ -197,7 +197,7 @@ TXT
         'slug' => 'hill-country-tea-trails-kandy-nuwara-eliya-ella',
         'excerpt' => 'Navigate winding mountain switchbacks, misty tea estates, and Ella Nine Arch Bridge safely with braking, weather, and fuel-up checklists.',
         'author' => 'SwiftDrive Concierge',
-        'cover_image' => 'assets/images/guide/guide-2.jpeg',
+        'cover_image' => 'assets/images/guide/location-2.jpeg',
         'category' => 'Hill Country',
         'reading_time_mins' => 7,
         'quick_facts' => [
@@ -214,9 +214,104 @@ Mountain roads between Kandy, Nuwara Eliya, and Ella reward unhurried driving wi
 - **Visibility First:** Morning mist and afternoon rain reduce sightlines on blind hairpins—use dipped headlights early.
 - **Refuel Early:** Top up before long highland stretches, and listen carefully for horns near the active Ella railway line.
 TXT
-    ]
-];
+    ],
+    [
+        'id' => 7,
+        'title' => 'Sigiriya Lion Rock Route Guide: Access, Parking & Climb Timing',
+        'slug' => 'sigiriya-lion-rock-route-guide',
+        'excerpt' => 'Driving from Negombo or Dambulla to Sigiriya Lion Rock: best departure hours, ticketed parking zones, water-garden walks, and heat-safety tips.',
+        'author' => 'Kapila Wijesinghe',
+        'cover_image' => 'assets/images/guide/location-1.jpeg',
+        'category' => 'Heritage Fortress',
+        'reading_time_mins' => 5,
+        'quick_facts' => [
+            'Drive From Negombo' => '~165 km (3.5–4.5 hrs via A6/A1)',
+            'Best Climb Window' => '06:30 AM–08:30 AM or after 3:30 PM',
+            'Parking' => 'Official ticketed lots near entrance',
+            'Recommended Car' => 'SUV or high-clearance crossover',
+            'Pair With' => 'Dambulla Cave Temple or Pidurangala',
+        ],
+        'content' => <<<'TXT'
+Sigiriya Lion Rock is best approached early in the morning so you can walk the moat gardens and climb the rock stairs before midday temperatures peak.
 
+### Route & Parking Notes
+- **From Negombo:** Head north toward Kurunegala/Dambulla and follow signposts to the Sigiriya ticketed parking bays.
+- **On Foot:** Carry water, sun protection, and comfortable grip footwear for the upper galleries.
+TXT
+    ],
+    [
+        'id' => 8,
+        'title' => 'Sri Dalada Maligawa (Kandy) Route Guide: Traffic, Parking & Pooja Times',
+        'slug' => 'sri-dalada-maligawa-kandy-route-guide',
+        'excerpt' => 'Navigate Kandy city traffic, lakeside parking, modest dress requirements, and Thevava/pooja schedules when visiting the Temple of the Sacred Tooth Relic.',
+        'author' => 'SwiftDrive Concierge',
+        'cover_image' => 'assets/images/guide/location-4.png',
+        'category' => 'Sacred Temple',
+        'reading_time_mins' => 5,
+        'quick_facts' => [
+            'Drive From Negombo' => '~115–125 km (3–3.5 hrs)',
+            'Dress Code' => 'Modest white/light attire covering shoulders & knees',
+            'Footwear' => 'Shoes left at designated counter/storage',
+            'Parking' => 'Use municipal/perimeter lots outside peak jam',
+            'Pair With' => 'Kandy Lake walk & Royal Botanic Gardens',
+        ],
+        'content' => <<<'TXT'
+Central Kandy gets congested around morning and evening ceremony hours, so parking slightly outside the immediate loop saves time.
+
+### Temple Visit Checklist
+- **Timing:** Check daily ritual windows before setting out so you are not rushing through security.
+- **Etiquette:** Remove hats and footwear before entering sacred halls, and keep voices low in courtyard queues.
+TXT
+    ],
+    [
+        'id' => 9,
+        'title' => 'Yala National Park Route Guide: Southern Approach, Safari Gates & 4x4 Tips',
+        'slug' => 'yala-national-park-route-guide',
+        'excerpt' => 'Plan the drive from Negombo or the Southern Expressway (E01) to Tissamaharama and Yala gates, fuel stops, and early-morning safari transfers.',
+        'author' => 'Dilshan Fernando',
+        'cover_image' => 'assets/images/guide/location-6.jpeg',
+        'category' => 'Wildlife Reserve',
+        'reading_time_mins' => 6,
+        'quick_facts' => [
+            'Drive From Negombo' => '~290–310 km (4.5–5.5 hrs via E01/A2)',
+            'Base Town' => 'Tissamaharama / Kirinda / Yala corridor',
+            'Safari Start' => 'Early-morning gate entry (pre-book jeep)',
+            'Recommended Car' => 'SUV / 4x4 or comfortable highway tourer',
+            'Fuel Tip' => 'Refuel in town before dawn park runs',
+        ],
+        'content' => <<<'TXT'
+Reaching the Yala belt combines fast expressway cruising with coastal A2 stretches toward Tissamaharama.
+
+### Safari Transfer Notes
+- **Stay Overnight Nearby:** Base yourself close to the park entrance the night before so you do not drive long distances in the dark.
+- **Park Rules:** Follow ranger speed limits and stay inside designated tracks during wildlife sightings.
+TXT,
+    ],
+    [
+        'id' => 10,
+        'title' => 'Nuwara Eliya Tea Estates Route Guide: Mountain Switchbacks, Braking & Factory Stops',
+        'slug' => 'nuwara-eliya-tea-estates-route-guide',
+        'excerpt' => 'Drive from Negombo or Kandy up to Nuwara Eliya tea estates with safe engine-braking tips, mist/rain visibility checks, parking notes, and estate tour timing.',
+        'author' => 'Kapila Wijesinghe',
+        'cover_image' => 'assets/images/guide/location-5.jpeg',
+        'category' => 'Highland Retreat',
+        'reading_time_mins' => 6,
+        'quick_facts' => [
+            'Drive From Negombo' => '~165–180 km (5–6 hrs via Kandy/A5)',
+            'Elevation' => '~1,868 m (cool mountain climate)',
+            'Braking Tip' => 'Use lower gears / B-mode on steep descents',
+            'Best Vehicle' => 'Toyota Rush, Honda CR-V, or hybrid with B-mode',
+            'Packing' => 'Light jacket, rain shell & grip shoes',
+        ],
+        'content' => <<<'TXT'
+Ascending into Nuwara Eliya rewards drivers with emerald tea slopes, cool air, and historic estate factories, but requires steady gear and brake management.
+
+### Highland Driving Notes
+- **Descents:** Avoid riding the service brakes on long downhill stretches; use engine braking or B-mode to prevent fade.
+- **Weather & Sightlines:** Expect sudden mist and wet tarmac in the afternoons—dip headlights early and allow extra stopping distance.
+TXT
+    ],
+];
 $fallback_by_slug = [];
 foreach ($fallback_posts as $fp) {
     $fallback_by_slug[$fp['slug']] = $fp;
@@ -434,16 +529,16 @@ $sri_lanka_places = [
         'type' => 'Heritage Fortress',
         'region' => 'Cultural Triangle',
         'drive_from_negombo' => '~3.5-4.5 hrs',
-        'image' => 'assets/images/hero-1.jpeg',
+        'image' => 'assets/images/guide/location-1.jpeg',
         'summary' => 'Ancient 5th-century rock citadel and water gardens; climb early before midday heat.',
-        'guide_slug' => 'cultural-triangle-road-trip-sigiriya-dambulla-kandy',
+        'guide_slug' => 'sigiriya-lion-rock-route-guide',
     ],
     [
         'name' => 'Ella Nine Arch Bridge',
         'type' => 'Scenic Landmark',
         'region' => 'Hill Country',
         'drive_from_negombo' => '~6-7 hrs',
-        'image' => 'assets/images/guide/guide-2.jpeg',
+        'image' => 'assets/images/guide/location-2.jpeg',
         'summary' => 'Colonial viaduct framed by tea hills; stay clear of active train tracks during crossings.',
         'guide_slug' => 'hill-country-tea-trails-kandy-nuwara-eliya-ella',
     ],
@@ -452,55 +547,47 @@ $sri_lanka_places = [
         'type' => 'Coastal Heritage',
         'region' => 'Southern Province',
         'drive_from_negombo' => '~2-3 hrs (E01)',
-        'image' => 'assets/images/hero-2.jpeg',
+        'image' => 'assets/images/guide/location-3.jpeg',
         'summary' => 'Walled seaside quarter with rampart sunset walks, cafes, and easy expressway access.',
         'guide_slug' => 'southern-expressway-e01-galle-fort-mirissa-guide',
     ],
     [
-        'name' => 'Negombo Lagoon & BIA Corridor',
-        'type' => 'Gateway & Beach',
-        'region' => 'Western Province',
-        'drive_from_negombo' => '12 min from BIA',
-        'image' => 'assets/images/guide/guide-3.jpeg',
-        'summary' => 'Ideal first-night stop for airport pickups, EV depot charging, and coastal warm-ups.',
-        'guide_slug' => 'bia-airport-pickup-vs-negombo-depot-collection',
+        'name' => 'Sri Dalada Maligawa',
+        'type' => 'Sacred Temple',
+        'region' => 'Central Province (Kandy)',
+        'drive_from_negombo' => '~3-3.5 hrs',
+        'image' => 'assets/images/guide/location-4.png',
+        'summary' => 'Historic lakeside temple complex in Kandy housing the Sacred Tooth Relic; dress modestly and plan around pooja times.',
+        'guide_slug' => 'sri-dalada-maligawa-kandy-route-guide',
     ],
     [
         'name' => 'Nuwara Eliya Tea Estates',
         'type' => 'Highland Retreat',
         'region' => 'Central Highlands',
         'drive_from_negombo' => '~5-6 hrs',
-        'image' => 'assets/images/guide/guide-1.jpeg',
+        'image' => 'assets/images/guide/location-5.jpeg',
         'summary' => 'Cool mountain switchbacks and factory tours; use engine braking on descents.',
-        'guide_slug' => 'exploring-sri-lanka-electric-vehicle-ev-charging-guide',
+        'guide_slug' => 'nuwara-eliya-tea-estates-route-guide',
     ],
     [
         'name' => 'Yala & Southern Safari Belt',
         'type' => 'Wildlife Reserve',
         'region' => 'Southeast Coast',
         'drive_from_negombo' => '~4.5-5.5 hrs',
-        'image' => 'assets/images/hero-3.jpeg',
+        'image' => 'assets/images/guide/location-6.jpeg',
         'summary' => 'Pair coastal highway driving with SUV/4x4 comfort for early-morning park transfers.',
-        'guide_slug' => 'driving-in-sri-lanka-rules-permits-negombo',
+        'guide_slug' => 'yala-national-park-route-guide',
     ],
 ];
 ?>
             <section class="mt-5 pt-4 border-top" id="sri-lanka-places">
-                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-4 gap-2">
-                    <div>
-                        <div class="d-flex align-items-center gap-2 mb-1">
-                            <span style="width: 8px; height: 8px; background-color: #0ea5e9; border-radius: 50%; display: inline-block;"></span>
-                            <span class="text-uppercase fw-bold text-muted small" style="letter-spacing: 0.1em;">FEATURED DESTINATIONS</span>
-                        </div>
-                        <h2 class="fw-bold mb-1" style="font-size: 1.75rem; color: #0f3b57;">Sri Lankan Travel Places &amp; Types</h2>
-                        <p class="text-secondary mb-0">Explore key destinations by place type, photo preview, and drive time from Negombo.</p>
+                <div class="mb-4">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span style="width: 8px; height: 8px; background-color: #0ea5e9; border-radius: 50%; display: inline-block;"></span>
+                        <span class="text-uppercase fw-bold text-muted small" style="letter-spacing: 0.1em;">FEATURED DESTINATIONS</span>
                     </div>
-                    <div class="d-flex flex-wrap gap-1" id="placeTypeFilters">
-                        <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 active" data-place-type="all">All Places</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Heritage">Heritage</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Scenic & Highland">Scenic &amp; Highland</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Coastal & Wildlife">Coastal &amp; Wildlife</button>
-                    </div>
+                    <h2 class="fw-bold mb-1" style="font-size: 1.75rem; color: #0f3b57;">Sri Lankan Travel Places </h2>
+                    <p class="text-secondary mb-0">Explore key destinations by place type, photo preview, and drive time from Negombo.</p>
                 </div>
 
                 <div class="row g-4" id="placesGrid">
@@ -509,19 +596,14 @@ $sri_lanka_places = [
                         $pl_img_rel = (string)$pl['image'];
                         $pl_img_src = file_exists(__DIR__ . '/' . $pl_img_rel) ? ($app_root . $pl_img_rel) : ($app_root . 'assets/images/guide/guide-1.jpeg');
                         $pl_type = (string)$pl['type'];
-                        $pl_group = str_contains($pl_type, 'Heritage') ? 'Heritage'
-                            : ((str_contains($pl_type, 'Scenic') || str_contains($pl_type, 'Highland')) ? 'Scenic & Highland' : 'Coastal & Wildlife');
                         ?>
-                        <div class="col-lg-4 col-md-6 js-place-card" data-place-group="<?= htmlspecialchars($pl_group) ?>">
+                        <div class="col-lg-4 col-md-6">
                             <div class="card h-100 border-0 shadow-sm rounded-4 overflow-hidden bg-white">
                                 <div class="position-relative bg-light" style="height: 190px; overflow: hidden;">
                                     <img src="<?= htmlspecialchars($pl_img_src) ?>"
                                          alt="<?= htmlspecialchars($pl['name']) ?> - <?= htmlspecialchars($pl_type) ?>"
                                          class="w-100 h-100 object-fit-cover"
                                          onerror="this.onerror=null;this.src='<?= htmlspecialchars($app_root) ?>assets/images/guide/guide-1.jpeg';">
-                                    <span class="badge bg-white text-dark border shadow-sm position-absolute top-0 start-0 m-3 rounded-pill px-3 py-1 fw-semibold">
-                                        <?= htmlspecialchars($pl_type) ?>
-                                    </span>
                                     <span class="badge bg-dark bg-opacity-75 text-white position-absolute bottom-0 end-0 m-3 rounded-pill px-2 py-1 small">
                                         <i class="bi bi-car-front me-1"></i><?= htmlspecialchars($pl['drive_from_negombo']) ?>
                                     </span>
@@ -542,29 +624,6 @@ $sri_lanka_places = [
                     <?php endforeach; ?>
                 </div>
             </section>
-
-            <script>
-            (() => {
-                const wrap = document.getElementById('placeTypeFilters');
-                const cards = document.querySelectorAll('#placesGrid .js-place-card');
-                if (!wrap || !cards.length) return;
-                wrap.querySelectorAll('[data-place-type]').forEach((btn) => {
-                    btn.addEventListener('click', () => {
-                        const type = btn.dataset.placeType;
-                        wrap.querySelectorAll('[data-place-type]').forEach((b) => {
-                            b.classList.remove('btn-dark', 'active');
-                            b.classList.add('btn-outline-secondary');
-                        });
-                        btn.classList.remove('btn-outline-secondary');
-                        btn.classList.add('btn-dark', 'active');
-                        cards.forEach((card) => {
-                            const match = type === 'all' || card.dataset.placeGroup === type;
-                            card.classList.toggle('d-none', !match);
-                        });
-                    });
-                });
-            })();
-            </script>
 
         <?php endif; ?>
     </div>
