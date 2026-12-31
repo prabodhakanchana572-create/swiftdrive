@@ -150,7 +150,7 @@ if (!$vehicle) {
     $vehicle = $fallback_vehicles[$vehicle_id] ?? $fallback_vehicles[2];
 }
 
-$vehicle_units = max(1, (int)($vehicle['units_available'] ?? $vehicle['available_units'] ?? 1));
+$vehicle_units = max(0, (int)($vehicle['units_available'] ?? $vehicle['available_units'] ?? 0));
 $overlap_count = 0;
 $has_conflict = false;
 if (has_db_connection() && swiftdrive_is_valid_ymd($pickup_date) && swiftdrive_is_valid_ymd($return_date) && $return_date >= $pickup_date) {
@@ -207,6 +207,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errors = [];
     if (!swiftdrive_is_valid_ymd($pickup_date) || !swiftdrive_is_valid_ymd($return_date)) {
         $errors[] = 'Please select valid pick-up and return dates.';
+    } elseif ($pickup_date < date('Y-m-d')) {
+        $errors[] = 'Pick-up date cannot be in the past.';
     } elseif ($return_date < $pickup_date) {
         $errors[] = 'Return date cannot be earlier than pick-up date.';
     }
@@ -229,7 +231,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         try {
             $fresh_vehicle = db_fetch_one("SELECT * FROM vehicles WHERE id = ? FOR UPDATE", "i", [(int)$vehicle['id']]);
-            $effective_units = max(1, (int)($fresh_vehicle['units_available'] ?? $fresh_vehicle['available_units'] ?? $vehicle_units));
+            $effective_units = max(0, (int)($fresh_vehicle['units_available'] ?? $fresh_vehicle['available_units'] ?? 0));
 
             $overlap_count = swiftdrive_count_booking_overlaps((int)$vehicle['id'], $pickup_date, $return_date);
             if ($overlap_count >= $effective_units) {
@@ -238,13 +240,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $errors[] = "Selected vehicle has no available units for {$pickup_date} to {$return_date} ({$overlap_count}/{$effective_units} booked). Please pick another date range.";
             } else {
-                $session_user_id = is_logged_in() ? (int)(current_user()['id'] ?? 0) : 0;
-                $user_id = $session_user_id;
-                if ($user_id <= 0) {
-                    $fallback_user = db_fetch_one("SELECT id FROM users ORDER BY id ASC LIMIT 1");
-                    $user_id = (int)($fallback_user['id'] ?? 0);
-                }
-
+                $user_id = is_logged_in() ? (int)(current_user()['id'] ?? 0) : 0;
                 if ($user_id <= 0) {
                     if ($tx_started && $conn instanceof mysqli) {
                         @$conn->rollback();
@@ -323,14 +319,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Could not save booking due to a database error. (' . htmlspecialchars($e->getMessage()) . ')';
         }
     } elseif (empty($errors)) {
-        $days = swiftdrive_compute_rental_days($pickup_date, $return_date);
-        $daily_rate = (float)$vehicle['price_per_day'] + ($super_cdw ? 2500.0 : 0.0);
-        $total_amount = $days * $daily_rate;
-        $deposit_amount = round($total_amount * 0.20, 2);
-        $booking_ref = 'SWD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
-        set_flash('success', "Booking confirmed! Reference: {$booking_ref} (20% refundable deposit: LKR " . number_format($deposit_amount, 0) . ")");
-        header('Location: booking.php?vehicle_id=' . (int)$vehicle['id'] . '&booked_ref=' . urlencode($booking_ref), true, 303);
-        exit;
+        $errors[] = 'Booking cannot be completed while the database is unavailable. Please try again shortly.';
     }
 
     if (!empty($errors)) {

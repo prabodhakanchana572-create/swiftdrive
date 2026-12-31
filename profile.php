@@ -59,17 +59,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         [$full_name, $phone, $licence, $uid]
                     );
                     $updated = true;
-                } elseif (isset($pdo) && $pdo instanceof PDO) {
-                    $stmt = $pdo->prepare(
-                        "UPDATE users SET full_name = :name, phone = :phone, driving_licence_number = :lic, updated_at = CURRENT_TIMESTAMP WHERE id = :id"
-                    );
-                    $stmt->execute([
-                        ':name'  => $full_name,
-                        ':phone' => $phone,
-                        ':lic'   => $licence,
-                        ':id'    => $uid,
-                    ]);
-                    $updated = true;
                 }
 
                 if ($updated) {
@@ -106,11 +95,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (function_exists('db_fetch_one') && has_db_connection()) {
                     $u_row = db_fetch_one("SELECT id, password_hash FROM users WHERE id = ? LIMIT 1", "i", [$uid]);
                     $hash = $u_row['password_hash'] ?? null;
-                } elseif (isset($pdo) && $pdo instanceof PDO) {
-                    $stmt = $pdo->prepare("SELECT id, password_hash FROM users WHERE id = :id LIMIT 1");
-                    $stmt->execute([':id' => $uid]);
-                    $u_row = $stmt->fetch(PDO::FETCH_ASSOC);
-                    $hash = $u_row['password_hash'] ?? null;
                 }
 
                 if (!$hash || !password_verify($cur, (string)$hash)) {
@@ -120,10 +104,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $updated = false;
                     if (function_exists('db_execute') && has_db_connection()) {
                         db_execute("UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", "si", [$new_hash, $uid]);
-                        $updated = true;
-                    } elseif (isset($pdo) && $pdo instanceof PDO) {
-                        $upd = $pdo->prepare("UPDATE users SET password_hash = :hash, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
-                        $upd->execute([':hash' => $new_hash, ':id' => $uid]);
                         $updated = true;
                     }
 

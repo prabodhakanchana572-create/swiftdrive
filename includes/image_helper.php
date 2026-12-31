@@ -42,20 +42,43 @@ if (!function_exists('swiftdrive_fleet_image_map')) {
 
 if (!function_exists('swiftdrive_upload_condition_photo')) {
     function swiftdrive_upload_condition_photo(array $file, int $booking_id, string $stage): array {
-        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            return ['ok' => false, 'error' => 'Photo upload failed.'];
+        $errorCode = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($errorCode !== UPLOAD_ERR_OK) {
+            return ['ok' => false, 'error' => 'Photo upload failed (error code ' . $errorCode . ').'];
         }
+
+        $maxBytes = 5 * 1024 * 1024;
+        $size = (int)($file['size'] ?? 0);
+        if ($size <= 0 || $size > $maxBytes) {
+            return ['ok' => false, 'error' => 'Image size must be between 1 byte and 5 MB.'];
+        }
+
         $ext = strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION));
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-            return ['ok' => false, 'error' => 'Only JPG, PNG, and WEBP images are allowed.'];
+        $allowedMime = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $tmpName = (string)($file['tmp_name'] ?? '');
+        if (!is_uploaded_file($tmpName)) {
+            return ['ok' => false, 'error' => 'Invalid uploaded file source.'];
         }
+
+        $mime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $mime = (string)finfo_file($finfo, $tmpName);
+                finfo_close($finfo);
+            }
+        }
+        if (!isset($allowedMime[$mime]) || ($allowedMime[$mime] !== $ext && $ext !== 'jpg')) {
+            return ['ok' => false, 'error' => 'Only real JPG, PNG, or WEBP images are allowed.'];
+        }
+
+        $safeStage = preg_replace('/[^a-z0-9_-]/i', '', $stage) ?: 'inspection';
         $dir = __DIR__ . '/../assets/uploads/inspections';
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
-        $filename = 'insp_' . $booking_id . '_' . $stage . '_' . time() . '.' . $ext;
-        $dest = $dir . '/' . $filename;
-        if (!move_uploaded_file((string)$file['tmp_name'], $dest)) {
+        $filename = 'insp_' . max(0, $booking_id) . '_' . strtolower($safeStage) . '_' . bin2hex(random_bytes(8)) . '.' . $allowedMime[$mime];
+        if (!move_uploaded_file($tmpName, $dir . '/' . $filename)) {
             return ['ok' => false, 'error' => 'Could not save uploaded inspection photo.'];
         }
         return ['ok' => true, 'path' => 'assets/uploads/inspections/' . $filename];

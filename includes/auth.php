@@ -1,6 +1,29 @@
 <?php
+/**
+ * SwiftDrive Rentals - authentication, sessions, roles, CSRF, and redirect helpers.
+ * Session assumptions: PHP 8.2+, MySQLi session-backed auth, same-origin redirects only.
+ */
+
 if (session_status() === PHP_SESSION_NONE) {
+    $secure = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'secure' => $secure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
     session_start();
+}
+
+/** Add cache suppression to authenticated and mutation pages. */
+function swiftdrive_set_no_store_headers(): void {
+    if (!headers_sent()) {
+        header('Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+    }
 }
 
 function swiftdrive_app_base_url(): string {
@@ -39,11 +62,16 @@ function role_dashboard_url(string $role): string {
 
 function swiftdrive_resolve_redirect_url(string $target): string {
     $target = trim($target);
-    if ($target === '' || preg_match('#^https?://#i', $target) || str_starts_with($target, '/')) {
-        return $target;
+    if ($target === '') {
+        return '/';
     }
 
-    $base = swiftdrive_app_base_url();
+    // Only same-origin application paths are accepted. Absolute or network-path targets are never redirects.
+    if (preg_match('#^(?:[a-z][a-z0-9+.-]*:)|^//#i', $target)) {
+        return '/';
+    }
+
+    $base = rtrim(swiftdrive_app_base_url(), '/');
     $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
     $in_dashboards = (bool)preg_match('#/dashboards/[^/]+$#', $script);
     $in_api = (bool)preg_match('#/api/[^/]+$#', $script);
@@ -51,15 +79,15 @@ function swiftdrive_resolve_redirect_url(string $target): string {
     $clean = ltrim($target, './');
     if (str_starts_with($target, '../')) {
         $rel = ltrim(substr($target, 3), '/');
-        return $base . '/' . $rel;
+        return ($base === '' ? '' : $base) . '/' . $rel;
     }
     if ($in_dashboards || $in_api) {
         if (in_array($clean, ['staff.php', 'admin.php', 'customer.php', 'fleet_manage.php'], true)) {
-            return $base . '/dashboards/' . $clean;
+            return ($base === '' ? '' : $base) . '/dashboards/' . $clean;
         }
-        return $base . '/' . $clean;
+        return ($base === '' ? '' : $base) . '/' . $clean;
     }
-    return $base . '/' . $clean;
+    return ($base === '' ? '' : $base) . '/' . $clean;
 }
 
 function swiftdrive_send_redirect(string $url): void {
@@ -101,6 +129,7 @@ function login_user(array $user): void {
     $_SESSION['original_role'] = $role;
     $_SESSION['role'] = $role;
     $_SESSION['user_role'] = $role;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
 function logout_user(): void {
@@ -108,6 +137,7 @@ function logout_user(): void {
         session_start();
     }
     $_SESSION = [];
+    unset($_SESSION['csrf_token']);
     if (ini_get('session.use_cookies') && !headers_sent()) {
         $params = session_get_cookie_params();
         setcookie(
@@ -172,6 +202,7 @@ function switch_active_role(string $target_role): bool {
     $_SESSION['role'] = $target;
     $_SESSION['user_role'] = $target;
     $_SESSION['role_switched'] = ($target !== $orig);
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     return true;
 }
 
@@ -184,6 +215,7 @@ function exit_role_switch(): bool {
     $_SESSION['role'] = $orig;
     $_SESSION['user_role'] = $orig;
     $_SESSION['role_switched'] = false;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     return true;
 }
 

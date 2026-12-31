@@ -68,7 +68,10 @@ CREATE TABLE `bookings` (
   `return_date` DATE NOT NULL,
   `total_days` INT UNSIGNED NOT NULL,
   `daily_rate` DECIMAL(10,2) NOT NULL,
+  `base_amount` DECIMAL(12,2) DEFAULT NULL,
+  `deposit_amount` DECIMAL(12,2) DEFAULT NULL,
   `total_amount` DECIMAL(10,2) NOT NULL,
+  `payment_method` VARCHAR(40) DEFAULT NULL,
   `driver_licence_number` VARCHAR(50) NOT NULL,
   `booking_status` ENUM('pending', 'confirmed', 'active', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
   `payment_status` ENUM('unpaid', 'paid', 'refunded') NOT NULL DEFAULT 'unpaid',
@@ -83,7 +86,9 @@ CREATE TABLE `bookings` (
   `mileage_charge_lkr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   `fuel_charge_lkr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   `late_penalty_lkr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  `condition_notes` TEXT DEFAULT NULL,
+  `damage_penalty_lkr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `condition_penalty_lkr` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `invoice_sent_at` DATETIME DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -177,10 +182,10 @@ INSERT INTO `vehicles` (`id`, `make`, `model`, `year`, `category`, `transmission
 (17, 'Land Rover', 'Discovery', 2024, 'luxury', 'Automatic', 'Diesel', 7, 5, 38000.00, 228000.00, 1, 2, 'WP-LD-2024', 'assets/images/fleet/land-rover-discovery.jpeg', 'Terrain Response 2, Air Suspension, Meridian Audio, 7-Seat Cabin', 'Flagship luxury 7-seat SUV for executive transfers.'),
 (18, 'Tesla', 'Model Y', 2024, 'ev', 'Automatic', 'Electric', 5, 4, 26000.00, 156000.00, 1, 2, 'WP-EV-2024', 'assets/images/fleet/tesla-model-y.jpeg', 'Dual Motor AWD, Glass Roof, Autopilot', 'All-electric performance crossover.');
 
-INSERT INTO `bookings` (`id`, `booking_ref`, `user_id`, `vehicle_id`, `pickup_branch`, `return_branch`, `pickup_date`, `return_date`, `total_days`, `daily_rate`, `total_amount`, `driver_licence_number`, `booking_status`, `payment_status`, `special_requests`, `pickup_odometer`, `fuel_level_pickup`) VALUES
-(1, 'SWD-2027-0841', 3, 2, 'Negombo City Branch', 'Negombo City Branch', '2027-01-08', '2027-01-17', 9, 9500.00, 85500.00, 'WP-B441902', 'pending', 'paid', 'Child safety seat requested.', 45200, 100),
-(2, 'SWD-2026-1120', 3, 4, 'BIA Bandaranaike International Airport', 'BIA Bandaranaike International Airport', '2026-12-24', '2026-12-30', 6, 18500.00, 111000.00, 'WP-B441902', 'active', 'paid', 'Flight UL 102 arrival.', 28410, 100),
-(3, 'SWD-2027-0105', 3, 11, 'Negombo City Branch', 'BIA Bandaranaike International Airport', '2027-02-01', '2027-02-05', 4, 21000.00, 84000.00, 'WP-B441902', 'pending', 'unpaid', 'Pre-charge to 100%.', 11200, 100);
+INSERT INTO `bookings` (`id`, `booking_ref`, `user_id`, `vehicle_id`, `pickup_branch`, `return_branch`, `pickup_date`, `return_date`, `total_days`, `daily_rate`, `base_amount`, `deposit_amount`, `total_amount`, `payment_method`, `driver_licence_number`, `booking_status`, `payment_status`, `special_requests`, `pickup_odometer`, `fuel_level_pickup`) VALUES
+(1, 'SWD-2027-0841', 3, 2, 'Negombo City Branch', 'Negombo City Branch', '2027-01-08', '2027-01-17', 9, 9500.00, 85500.00, NULL, 85500.00, NULL, 'WP-B441902', 'pending', 'paid', 'Child safety seat requested.', 45200, 100),
+(2, 'SWD-2026-1120', 3, 4, 'BIA Bandaranaike International Airport', 'BIA Bandaranaike International Airport', '2026-12-24', '2026-12-30', 6, 18500.00, 111000.00, NULL, 111000.00, NULL, 'WP-B441902', 'active', 'paid', 'Flight UL 102 arrival.', 28410, 100),
+(3, 'SWD-2027-0105', 3, 11, 'Negombo City Branch', 'BIA Bandaranaike International Airport', '2027-02-01', '2027-02-05', 4, 21000.00, 84000.00, NULL, 84000.00, NULL, 'WP-B441902', 'pending', 'unpaid', 'Pre-charge to 100%.', 11200, 100);
 
 INSERT INTO `blog_posts` (`id`, `title`, `slug`, `excerpt`, `content`, `author`, `cover_image`, `category`, `reading_time_mins`, `is_published`) VALUES
 (1, 'Essential Guide to Driving in Sri Lanka: Rules, Permits & Negombo Routes', 'driving-in-sri-lanka-rules-permits-negombo', 'Everything international visitors need to know about Sri Lankan driving licences and expressways.', 'Driving in Sri Lanka requires an AAC-endorsed IDP or DMT temporary permit.', 'Kapila Wijesinghe', 'assets/images/guide/guide-1.jpeg', 'Travel Tips', 6, 1),

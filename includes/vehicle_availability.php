@@ -90,28 +90,22 @@ if (!function_exists('swiftdrive_count_overlapping_bookings')) {
         if ($p === '' || $r === '') {
             return 0;
         }
-        if ($exclude_booking_id > 0) {
-            $row = db_fetch_one(
-                "SELECT COUNT(*) AS cnt FROM bookings
-                 WHERE vehicle_id = ?
-                   AND id <> ?
-                   AND booking_status IN ('pending', 'confirmed', 'active')
-                   AND pickup_date <= ?
-                   AND return_date >= ?",
-                "iiss",
-                [$vehicle_id, $exclude_booking_id, $r, $p]
-            );
-        } else {
-            $row = db_fetch_one(
-                "SELECT COUNT(*) AS cnt FROM bookings
-                 WHERE vehicle_id = ?
-                   AND booking_status IN ('pending', 'confirmed', 'active')
-                   AND pickup_date <= ?
-                   AND return_date >= ?",
-                "iss",
-                [$vehicle_id, $r, $p]
-            );
+        if ($r <= $p) {
+            $r = date('Y-m-d', strtotime($p . ' +1 day'));
         }
+        $sql = "SELECT COUNT(*) AS cnt FROM bookings
+                WHERE vehicle_id = ?
+                  AND booking_status IN ('pending', 'confirmed', 'active')
+                  AND pickup_date < ?
+                  AND (CASE WHEN return_date <= pickup_date THEN DATE_ADD(pickup_date, INTERVAL 1 DAY) ELSE return_date END) > ?";
+        $params = [$vehicle_id, $r, $p];
+        $types = 'iss';
+        if ($exclude_booking_id > 0) {
+            $sql .= " AND id <> ?";
+            $params = [$vehicle_id, $r, $p, $exclude_booking_id];
+            $types = 'issi';
+        }
+        $row = db_fetch_one($sql, $types, $params);
         return (int)($row['cnt'] ?? 0);
     }
 }

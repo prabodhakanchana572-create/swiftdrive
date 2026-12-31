@@ -363,7 +363,7 @@ if (has_db_connection()) {
                COALESCE(SUM(bv.booking_volume), 0) AS booking_volume
         FROM vehicles v
         LEFT JOIN (
-            SELECT vehicle_id, COALESCE(SUM(total_amount), 0) AS booking_volume
+            SELECT vehicle_id, COEALESCE(SUM(total_amount), 0) AS booking_volume
             FROM bookings
             WHERE booking_status != 'cancelled'
             GROUP BY vehicle_id
@@ -444,6 +444,23 @@ require_once __DIR__ . '/../includes/header.php';
     justify-content: center;
     font-size: 1.2rem;
 }
+.admin-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+@media (max-width: 767.98px) {
+    .admin-shortcuts {
+        display: grid;
+        grid-template-columns: repeat(3, max-content);
+        justify-content: start;
+        align-items: start;
+    }
+    .admin-shortcuts .public-fleet-shortcut {
+        grid-column: 3;
+        justify-self: end;
+    }
+}
 </style>
 
 <main class="main-content py-4">
@@ -454,11 +471,11 @@ require_once __DIR__ . '/../includes/header.php';
                 <h1 class="fw-bold mb-1" style="color: #0f3b57;">Admin Control Panel</h1>
                 <p class="text-secondary mb-0">Revenue analytics, booking lifecycle, staff accounts, vehicle tariffs, rates, inquiries, and reviews.</p>
             </div>
-            <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
-                <a href="staff.php" class="btn btn-outline-primary rounded-pill px-3">Staff Desk</a>
-                <a href="#accounts-tariffs" class="btn btn-outline-secondary rounded-pill px-3">Accounts &amp; Tariffs</a>
-                <a href="fleet_manage.php" class="btn btn-outline-secondary rounded-pill px-3">Fleet Manager</a>
-                <a href="../fleet.php" class="btn btn-primary rounded-pill px-3">Public Fleet</a>
+            <div class="mt-3 mt-md-0 admin-shortcuts">
+                <button type="button" class="btn btn-outline-primary rounded-pill px-3" onclick="window.location.href='staff.php'">Staff Desk</button>
+                <a href="#accounts-tariffs" class="btn btn-outline-primary rounded-pill px-3">Accounts &amp; Tariffs</a>
+                <a href="fleet_manage.php" class="btn btn-outline-primary rounded-pill px-3">Fleet Manager</a>
+                <a href="../fleet.php" class="btn btn-outline-primary rounded-pill px-3 public-fleet-shortcut">Public Fleet</a>
             </div>
         </div>
 

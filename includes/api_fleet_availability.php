@@ -3,7 +3,10 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/vehicle_availability.php';
 
+$pickup = trim((string)($_GET['pickup_date'] ?? $_GET['pickup'] ?? ''));
+$return = trim((string)($_GET['return_date'] ?? $_GET['return'] ?? ''));
 $vehicles = [];
 if (has_db_connection()) {
     $has_units_avail = (bool)db_fetch_one("SHOW COLUMNS FROM vehicles LIKE 'units_available'");
@@ -34,6 +37,9 @@ if (has_db_connection()) {
             $units = max(0, (int)($r['units_available'] ?? 0));
             $avail_flag = ((int)($r['available'] ?? 1) === 1);
             $held = (int)($r['held_count'] ?? 0);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $pickup) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $return) && $return >= $pickup) {
+                $held = swiftdrive_count_overlapping_bookings((int)$r['id'], $pickup, $return);
+            }
             $vehicles[] = [
                 'id'                  => (int)$r['id'],
                 'make'                => (string)$r['make'],

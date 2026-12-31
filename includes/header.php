@@ -4,6 +4,10 @@
  * Negombo, Sri Lanka
  */
 
+if (function_exists('swiftdrive_set_no_store_headers')) {
+    swiftdrive_set_no_store_headers();
+}
+
 if (!isset($page_title)) {
     $page_title = 'SwiftDrive Rentals - Car Rentals in Negombo, Sri Lanka';
 }
@@ -140,7 +144,12 @@ if (is_array($flash)) {
                                 <li><a class="dropdown-item text-danger" href="<?= htmlspecialchars((string)$app_root, ENT_QUOTES, 'UTF-8') ?>dashboards/admin.php"><i class="bi bi-speedometer2 me-2"></i>Super Admin</a></li>
                             <?php endif; ?>
                             <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item text-danger" href="<?= htmlspecialchars((string)$app_root, ENT_QUOTES, 'UTF-8') ?>logout.php"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</a></li>
+                            <li>
+                                <form action="<?= htmlspecialchars((string)$app_root, ENT_QUOTES, 'UTF-8') ?>logout.php" method="POST" class="px-2 py-1">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</button>
+                                </form>
+                            </li>
                         </ul>
                     </div>
                 <?php else: ?>

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS rate_settings (
 INSERT INTO rate_settings (
     id, free_km_per_day, extra_km_rate_lkr, fuel_penalty_per_pct,
     grace_period_mins, late_penalty_per_hour, super_cdw_daily_lkr, deposit_rate_pct
-) VALUES (1, 110, 60, 250, 60, 1500, 2500, 20)
+) VALUES (1, 110, 60, 350, 60, 1500, 2500, 20)
 ON DUPLICATE KEY UPDATE
     free_km_per_day = VALUES(free_km_per_day),
     extra_km_rate_lkr = VALUES(extra_km_rate_lkr),

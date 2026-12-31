@@ -316,7 +316,6 @@ require_once __DIR__ . '/../includes/header.php';
                 <p class="text-secondary mb-0">Increase or decrease vehicle units with real-time updates reflected across the fleet listing.</p>
             </div>
             <div class="mt-3 mt-md-0 d-flex gap-2">
-                <a href="../fleet.php" class="btn btn-outline-primary rounded-pill px-3"><i class="bi bi-car-front me-1"></i> View Public Fleet</a>
                 <?php if (has_role('admin')): ?>
                     <a href="admin.php" class="btn btn-outline-danger rounded-pill px-3"><i class="bi bi-speedometer2 me-1"></i> Super Admin</a>
                 <?php endif; ?>
@@ -450,6 +449,9 @@ require_once __DIR__ . '/../includes/header.php';
                     </tbody>
                 </table>
             </div>
+        </div>
+        <div class="d-flex justify-content-end mt-4">
+            <a href="../fleet.php" class="btn btn-outline-primary rounded-pill px-3"><i class="bi bi-car-front me-1"></i> View Public Fleet</a>
         </div>
     </div>
 </main>
