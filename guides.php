@@ -140,6 +140,80 @@ Ideal if you are spending your first night at a Negombo beach hotel to recover f
 3. **AAC-Endorsed IDP** or **DMT Temporary Permit** (contact us beforehand if you need permit assistance).
 4. **Return Inspection Basics:** Note your pickup odometer reading and fuel percentage on your handover slip—returning with the same fuel level avoids shortage charges.
 TXT
+    ],
+    [
+        'id' => 4,
+        'title' => 'Cultural Triangle Road Trip: Sigiriya, Dambulla & Kandy by SUV',
+        'slug' => 'cultural-triangle-road-trip-sigiriya-dambulla-kandy',
+        'excerpt' => 'Plan a 3-day inland loop from Negombo through Dambulla caves, Sigiriya Lion Rock, and Kandy with driving times, parking advice, and best vehicle picks.',
+        'author' => 'Kapila Wijesinghe',
+        'cover_image' => 'assets/images/guide/guide-1.jpeg',
+        'category' => 'Heritage Routes',
+        'reading_time_mins' => 6,
+        'quick_facts' => [
+            'Route Distance' => '~165 km Negombo to Sigiriya (3.5-4.5 hrs)',
+            'Best Vehicle' => 'Honda CR-V, Toyota Rush, or Corolla Axio',
+            'Best Climb Window' => 'Before 8:00 AM or after 3:30 PM',
+            'Parking Tip' => 'Use official ticketed lots near Sigiriya entrance',
+            'Must-See Pair' => 'Pidurangala sunrise + Sigiriya fortress',
+        ],
+        'content' => <<<'TXT'
+The Cultural Triangle is the easiest inland road trip to pair with a Negombo or BIA arrival. Starting early keeps cabin temperatures comfortable and avoids midday queues.
+
+### Recommended Driving Flow
+- **Leg 1 (Negombo -> Dambulla):** Head north on the A6/A1 corridor, stop at the cave temples, and continue 20 km to Sigiriya.
+- **Leg 2 (Sigiriya -> Kandy):** Drive south through Matale's spice gardens before reaching Kandy Lake.
+- **Vehicle Advice:** Ground clearance helps on uneven rural access roads, while hybrid sedans remain great for budget loops.
+TXT
+    ],
+    [
+        'id' => 5,
+        'title' => 'Southern Expressway (E01) to Galle Fort & Mirissa: Coastal Drive Guide',
+        'slug' => 'southern-expressway-e01-galle-fort-mirissa-guide',
+        'excerpt' => 'Take the E01 expressway from Negombo/BIA down to Galle Fort, Unawatuna, and Mirissa—toll prep, rampart walks, and beach parking tips.',
+        'author' => 'Dilshan Fernando',
+        'cover_image' => 'assets/images/guide/guide-3.jpeg',
+        'category' => 'Coastal Routes',
+        'reading_time_mins' => 5,
+        'quick_facts' => [
+            'Highway Corridor' => 'E03 -> E02 -> E01 (Galle exit)',
+            'Typical Drive Time' => '2 to 3 hours from BIA depending on traffic',
+            'Best Vehicle' => 'Toyota Corolla Axio, Prius Alpha, or Ioniq 5 EV',
+            'Fort Parking' => 'Park outside or along designated perimeter bays',
+            'Best Sunset Spot' => 'Galle Fort ramparts & lighthouse walk',
+        ],
+        'content' => <<<'TXT'
+If you want a smooth highway run straight to surf coves and colonial architecture, the expressway corridor from Negombo to Galle is unmatched.
+
+### Expressway & Coastal Tips
+- **Cash at Tolls:** Keep small LKR notes handy at exit booths and confirm your exit interchange before merging.
+- **Rampart Timing:** Walk the 3 km Galle Fort walls in the late afternoon when coastal breezes pick up.
+- **Side Detours:** Jungle Beach near Rumassala and Weligama Bay are easy half-day stops.
+TXT
+    ],
+    [
+        'id' => 6,
+        'title' => 'Hill Country & Tea Trails: Kandy, Nuwara Eliya & Ella Nine Arch Bridge',
+        'slug' => 'hill-country-tea-trails-kandy-nuwara-eliya-ella',
+        'excerpt' => 'Navigate winding mountain switchbacks, misty tea estates, and Ella Nine Arch Bridge safely with braking, weather, and fuel-up checklists.',
+        'author' => 'SwiftDrive Concierge',
+        'cover_image' => 'assets/images/guide/guide-2.jpeg',
+        'category' => 'Hill Country',
+        'reading_time_mins' => 7,
+        'quick_facts' => [
+            'Elevation Gain' => 'Up to ~1,868 m around Nuwara Eliya',
+            'Best Vehicle' => 'Toyota Rush, Honda CR-V, or Prado 4WD',
+            'Braking Rule' => 'Use lower gears / B-mode on steep descents',
+            'Bridge Tip' => 'Watch for live trains at Nine Arch Bridge',
+            'Packing' => 'Light jacket, rain shell, and grip shoes',
+        ],
+        'content' => <<<'TXT'
+Mountain roads between Kandy, Nuwara Eliya, and Ella reward unhurried driving with waterfall overlooks and emerald estates.
+
+### Mountain Driving Checklist
+- **Visibility First:** Morning mist and afternoon rain reduce sightlines on blind hairpins—use dipped headlights early.
+- **Refuel Early:** Top up before long highland stretches, and listen carefully for horns near the active Ella railway line.
+TXT
     ]
 ];
 
@@ -352,6 +426,146 @@ require_once __DIR__ . '/includes/header.php';
                     </div>
                 <?php endforeach; ?>
             </div>
+
+<?php
+$sri_lanka_places = [
+    [
+        'name' => 'Sigiriya Lion Rock',
+        'type' => 'Heritage Fortress',
+        'region' => 'Cultural Triangle',
+        'drive_from_negombo' => '~3.5-4.5 hrs',
+        'image' => 'assets/images/hero-1.jpeg',
+        'summary' => 'Ancient 5th-century rock citadel and water gardens; climb early before midday heat.',
+        'guide_slug' => 'cultural-triangle-road-trip-sigiriya-dambulla-kandy',
+    ],
+    [
+        'name' => 'Ella Nine Arch Bridge',
+        'type' => 'Scenic Landmark',
+        'region' => 'Hill Country',
+        'drive_from_negombo' => '~6-7 hrs',
+        'image' => 'assets/images/guide/guide-2.jpeg',
+        'summary' => 'Colonial viaduct framed by tea hills; stay clear of active train tracks during crossings.',
+        'guide_slug' => 'hill-country-tea-trails-kandy-nuwara-eliya-ella',
+    ],
+    [
+        'name' => 'Galle Fort & Lighthouse',
+        'type' => 'Coastal Heritage',
+        'region' => 'Southern Province',
+        'drive_from_negombo' => '~2-3 hrs (E01)',
+        'image' => 'assets/images/hero-2.jpeg',
+        'summary' => 'Walled seaside quarter with rampart sunset walks, cafes, and easy expressway access.',
+        'guide_slug' => 'southern-expressway-e01-galle-fort-mirissa-guide',
+    ],
+    [
+        'name' => 'Negombo Lagoon & BIA Corridor',
+        'type' => 'Gateway & Beach',
+        'region' => 'Western Province',
+        'drive_from_negombo' => '12 min from BIA',
+        'image' => 'assets/images/guide/guide-3.jpeg',
+        'summary' => 'Ideal first-night stop for airport pickups, EV depot charging, and coastal warm-ups.',
+        'guide_slug' => 'bia-airport-pickup-vs-negombo-depot-collection',
+    ],
+    [
+        'name' => 'Nuwara Eliya Tea Estates',
+        'type' => 'Highland Retreat',
+        'region' => 'Central Highlands',
+        'drive_from_negombo' => '~5-6 hrs',
+        'image' => 'assets/images/guide/guide-1.jpeg',
+        'summary' => 'Cool mountain switchbacks and factory tours; use engine braking on descents.',
+        'guide_slug' => 'exploring-sri-lanka-electric-vehicle-ev-charging-guide',
+    ],
+    [
+        'name' => 'Yala & Southern Safari Belt',
+        'type' => 'Wildlife Reserve',
+        'region' => 'Southeast Coast',
+        'drive_from_negombo' => '~4.5-5.5 hrs',
+        'image' => 'assets/images/hero-3.jpeg',
+        'summary' => 'Pair coastal highway driving with SUV/4x4 comfort for early-morning park transfers.',
+        'guide_slug' => 'driving-in-sri-lanka-rules-permits-negombo',
+    ],
+];
+?>
+            <section class="mt-5 pt-4 border-top" id="sri-lanka-places">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-4 gap-2">
+                    <div>
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span style="width: 8px; height: 8px; background-color: #0ea5e9; border-radius: 50%; display: inline-block;"></span>
+                            <span class="text-uppercase fw-bold text-muted small" style="letter-spacing: 0.1em;">FEATURED DESTINATIONS</span>
+                        </div>
+                        <h2 class="fw-bold mb-1" style="font-size: 1.75rem; color: #0f3b57;">Sri Lankan Travel Places &amp; Types</h2>
+                        <p class="text-secondary mb-0">Explore key destinations by place type, photo preview, and drive time from Negombo.</p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1" id="placeTypeFilters">
+                        <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 active" data-place-type="all">All Places</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Heritage">Heritage</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Scenic & Highland">Scenic &amp; Highland</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-place-type="Coastal & Wildlife">Coastal &amp; Wildlife</button>
+                    </div>
+                </div>
+
+                <div class="row g-4" id="placesGrid">
+                    <?php foreach ($sri_lanka_places as $pl): ?>
+                        <?php
+                        $pl_img_rel = (string)$pl['image'];
+                        $pl_img_src = file_exists(__DIR__ . '/' . $pl_img_rel) ? ($app_root . $pl_img_rel) : ($app_root . 'assets/images/guide/guide-1.jpeg');
+                        $pl_type = (string)$pl['type'];
+                        $pl_group = str_contains($pl_type, 'Heritage') ? 'Heritage'
+                            : ((str_contains($pl_type, 'Scenic') || str_contains($pl_type, 'Highland')) ? 'Scenic & Highland' : 'Coastal & Wildlife');
+                        ?>
+                        <div class="col-lg-4 col-md-6 js-place-card" data-place-group="<?= htmlspecialchars($pl_group) ?>">
+                            <div class="card h-100 border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                                <div class="position-relative bg-light" style="height: 190px; overflow: hidden;">
+                                    <img src="<?= htmlspecialchars($pl_img_src) ?>"
+                                         alt="<?= htmlspecialchars($pl['name']) ?> - <?= htmlspecialchars($pl_type) ?>"
+                                         class="w-100 h-100 object-fit-cover"
+                                         onerror="this.onerror=null;this.src='<?= htmlspecialchars($app_root) ?>assets/images/guide/guide-1.jpeg';">
+                                    <span class="badge bg-white text-dark border shadow-sm position-absolute top-0 start-0 m-3 rounded-pill px-3 py-1 fw-semibold">
+                                        <?= htmlspecialchars($pl_type) ?>
+                                    </span>
+                                    <span class="badge bg-dark bg-opacity-75 text-white position-absolute bottom-0 end-0 m-3 rounded-pill px-2 py-1 small">
+                                        <i class="bi bi-car-front me-1"></i><?= htmlspecialchars($pl['drive_from_negombo']) ?>
+                                    </span>
+                                </div>
+                                <div class="card-body p-4 d-flex flex-column">
+                                    <div class="text-uppercase small fw-bold text-primary mb-1"><?= htmlspecialchars($pl['region']) ?></div>
+                                    <h3 class="h5 fw-bold mb-2" style="color: #0f3b57;"><?= htmlspecialchars($pl['name']) ?></h3>
+                                    <p class="text-secondary small flex-grow-1 mb-3"><?= htmlspecialchars($pl['summary']) ?></p>
+                                    <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                                        <a href="guides.php?slug=<?= urlencode($pl['guide_slug']) ?>" class="small fw-bold text-decoration-none">
+                                            Route Guide <i class="bi bi-arrow-right"></i>
+                                        </a>
+                                        <a href="fleet.php" class="btn btn-sm btn-outline-primary rounded-pill px-3">Book Ride</a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+
+            <script>
+            (() => {
+                const wrap = document.getElementById('placeTypeFilters');
+                const cards = document.querySelectorAll('#placesGrid .js-place-card');
+                if (!wrap || !cards.length) return;
+                wrap.querySelectorAll('[data-place-type]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const type = btn.dataset.placeType;
+                        wrap.querySelectorAll('[data-place-type]').forEach((b) => {
+                            b.classList.remove('btn-dark', 'active');
+                            b.classList.add('btn-outline-secondary');
+                        });
+                        btn.classList.remove('btn-outline-secondary');
+                        btn.classList.add('btn-dark', 'active');
+                        cards.forEach((card) => {
+                            const match = type === 'all' || card.dataset.placeGroup === type;
+                            card.classList.toggle('d-none', !match);
+                        });
+                    });
+                });
+            })();
+            </script>
+
         <?php endif; ?>
     </div>
 </main>

@@ -294,6 +294,18 @@ function swiftdrive_booking_late_penalty(array $b): float {
     return $calc_late > 0 ? $calc_late : max(0.0, $stored_late);
 }
 
+$active_rates = function_exists('swiftdrive_load_merged_rates')
+    ? swiftdrive_load_merged_rates(false)
+    : [
+        'free_km_per_day'       => defined('SWIFTDRIVE_FREE_KM_PER_DAY') ? (float)SWIFTDRIVE_FREE_KM_PER_DAY : 150.0,
+        'extra_km_rate_lkr'     => defined('SWIFTDRIVE_EXTRA_KM_RATE_LKR') ? (float)SWIFTDRIVE_EXTRA_KM_RATE_LKR : 65.0,
+        'fuel_penalty_per_pct'  => defined('SWIFTDRIVE_FUEL_PENALTY_PER_PCT_LKR') ? (float)SWIFTDRIVE_FUEL_PENALTY_PER_PCT_LKR : 350.0,
+        'grace_period_mins'     => defined('SWIFTDRIVE_GRACE_PERIOD_MINS') ? (int)SWIFTDRIVE_GRACE_PERIOD_MINS : 30,
+        'late_penalty_per_hour' => defined('SWIFTDRIVE_LATE_PENALTY_PER_HOUR_LKR') ? (float)SWIFTDRIVE_LATE_PENALTY_PER_HOUR_LKR : 1200.0,
+        'super_cdw_daily_lkr'   => defined('SWIFTDRIVE_SUPER_CDW_DAILY_LKR') ? (float)SWIFTDRIVE_SUPER_CDW_DAILY_LKR : 2500.0,
+        'deposit_rate_pct'      => defined('SWIFTDRIVE_DEPOSIT_RATE_PCT') ? (float)SWIFTDRIVE_DEPOSIT_RATE_PCT : 20.0,
+    ];
+
 $csrf_token = function_exists('csrf_token') ? csrf_token() : ($_SESSION['csrf_token'] ?? '');
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -404,13 +416,13 @@ require_once __DIR__ . '/../includes/header.php';
                         $status_lc = strtolower(trim((string)($b['booking_status'] ?? 'pending')));
                         $status_lbl = ucfirst($status_lc);
                         $actual_return_str = trim((string)($b['actual_return_at'] ?? ''));
-                        $show_penalties = ($status_lc === 'completed') && ($actual_return_str !== '' && $actual_return_str !== '0000-00-00 00:00:00');
+                        $show_penalties = $status_lc === 'completed' && $actual_return_str !== '' && $actual_return_str !== '0000-00-00 00:00:00';
 
                         $extra_km = $show_penalties ? max(0, (int)($b['extra_km'] ?? 0)) : 0;
                         $mileage_chg = $show_penalties ? max(0.0, (float)($b['mileage_charge_lkr'] ?? 0)) : 0.0;
-                        $is_ev_booking = (strtolower(trim((string)($b['category'] ?? ''))) === 'ev')
+                        $is_ev_booking = strtolower(trim((string)($b['category'] ?? ''))) === 'ev'
                             || (bool)preg_match('/\b(ev|electric|tesla|leaf|ioniq|taycan)\b/i', (string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? ''));
-                        $fuel_chg = ($show_penalties && !$is_ev_booking) ? max(0.0, (float)($b['fuel_charge_lkr'] ?? 0)) : 0.0;
+                        $fuel_chg = $show_penalties && !$is_ev_booking ? max(0.0, (float)($b['fuel_charge_lkr'] ?? 0)) : 0.0;
                         $late_pen = $show_penalties ? swiftdrive_booking_late_penalty($b) : 0.0;
                         $cond_info = $show_penalties ? swiftdrive_parse_condition_penalty($b) : ['label' => 'Clean / Normal Wear', 'amount_lkr' => 0.0];
                         $cond_pen = (float)$cond_info['amount_lkr'];
@@ -420,15 +432,17 @@ require_once __DIR__ . '/../includes/header.php';
                         $raw_base = (isset($b['base_amount']) && $b['base_amount'] !== null && $b['base_amount'] !== '')
                             ? max(0.0, (float)$b['base_amount'])
                             : max(0.0, $total_cost - $penalties_total);
-                        $base_trip_rate = $show_penalties
-                            ? (($total_cost > 0 && ($raw_base + $penalties_total) > $total_cost + 0.01)
-                                ? max(0.0, $total_cost - $penalties_total)
-                                : $raw_base)
-                            : $total_cost;
+                        if (!$show_penalties) {
+                            $base_trip_rate = $total_cost;
+                        } elseif ($total_cost > 0 && $raw_base + $penalties_total > $total_cost + 0.01) {
+                            $base_trip_rate = max(0.0, $total_cost - $penalties_total);
+                        } else {
+                            $base_trip_rate = $raw_base;
+                        }
 
                         $img_src = swiftdrive_resolve_image_src((string)($b['image_url'] ?? ''), ['make' => $b['make'] ?? '', 'model' => $b['model'] ?? ''], '../');
-                        $can_cancel = ($status_lc === 'pending');
-                        $can_rate = ($status_lc === 'completed');
+                        $can_cancel = $status_lc === 'pending';
+                        $can_rate = $status_lc === 'completed';
                         $my_rev = ($status_lc === 'completed') ? ($user_reviews_by_booking[$bid] ?? null) : null;
                         $badge_class = match ($status_lc) {
                             'completed' => 'bg-success-subtle text-success border-success-subtle',
@@ -563,6 +577,70 @@ require_once __DIR__ . '/../includes/header.php';
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
+
+        <div class="mt-5">
+            <!-- Interactive Live Rate & Penalty Estimator (Synced with Admin Rates) -->
+        <section class="py-5 border-top" id="rate-estimator">
+            <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+                    <div>
+                        <span class="badge bg-warning-subtle text-dark border px-3 py-1 rounded-pill small fw-bold mb-1">TRANSPARENT PRICING</span>
+                        <h2 class="fw-bold mb-0" style="color: #0f3b57;">Live Trip &amp; Return Fee Estimator</h2>
+                        <div class="small text-muted">
+                            Active rates: <?= (int)$active_rates['free_km_per_day'] ?> km/day free &bull;
+                            LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?>/extra km &bull;
+                            LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
+                        </div>
+                    </div>
+                    <span class="badge bg-success-subtle text-success border px-3 py-2 rounded-pill" id="ratesSyncBadge">
+                        <i class="bi bi-broadcast me-1"></i> Live Rates Synced
+                    </span>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label for="est_daily_rate" class="form-label small fw-semibold">Daily Rate (LKR)</label>
+                        <input type="number" id="est_daily_rate" class="form-control" value="9500" min="1000" step="500">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_days" class="form-label small fw-semibold">Rental Days</label>
+                        <input type="number" id="est_days" class="form-control" value="3" min="1" max="60">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_km_driven" class="form-label small fw-semibold">Total KM Driven</label>
+                        <input type="number" id="est_km_driven" class="form-control" value="500" min="0" step="10">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_late_hours" class="form-label small fw-semibold">Late Hours</label>
+                        <input type="number" id="est_late_hours" class="form-control" value="0" min="0" max="72">
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="est_super_cdw">
+                            <label class="form-check-label small fw-semibold" for="est_super_cdw">
+                                Super CDW (+LKR <?= number_format((float)$active_rates['super_cdw_daily_lkr'], 0) ?>/day)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-3 pt-3 border-top align-items-center">
+                    <div class="col-sm-4">
+                        <div class="small text-muted">Estimated Base + CDW</div>
+                        <div class="fs-5 fw-bold" style="color: #0f3b57;" id="est_base_out">LKR 28,500</div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="small text-muted">Estimated Extra KM &amp; Late Fees</div>
+                        <div class="fs-5 fw-bold text-danger" id="est_fees_out">LKR 3,250</div>
+                    </div>
+                    <div class="col-sm-4 text-sm-end">
+                        <div class="small text-muted">Est. Deposit (<?= (float)$active_rates['deposit_rate_pct'] ?>%)</div>
+                        <div class="fs-5 fw-bold text-primary" id="est_deposit_out">LKR 5,700</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        </div>
     </div>
 </main>
 
@@ -793,6 +871,56 @@ require_once __DIR__ . '/../includes/header.php';
             });
         });
     }
+})();
+</script>
+
+
+<script>
+window.SWIFTDRIVE_ACTIVE_RATES = <?= json_encode($active_rates, JSON_UNESCAPED_SLASHES) ?>;
+(() => {
+    const rates = window.SWIFTDRIVE_ACTIVE_RATES || {};
+    const freeKmPerDay = Number(rates.free_km_per_day ?? 150);
+    const extraKmRate  = Number(rates.extra_km_rate_lkr ?? 65);
+    const latePerHour  = Number(rates.late_penalty_per_hour ?? 1200);
+    const cdwPerDay    = Number(rates.super_cdw_daily_lkr ?? 2500);
+    const depositPct   = Number(rates.deposit_rate_pct ?? 20);
+
+    const rateEl = document.getElementById('est_daily_rate');
+    const daysEl = document.getElementById('est_days');
+    const kmEl   = document.getElementById('est_km_driven');
+    const lateEl = document.getElementById('est_late_hours');
+    const cdwEl  = document.getElementById('est_super_cdw');
+
+    const baseOut = document.getElementById('est_base_out');
+    const feesOut = document.getElementById('est_fees_out');
+    const depOut  = document.getElementById('est_deposit_out');
+
+    const fmt = (n) => 'LKR ' + Math.round(Number(n) || 0).toLocaleString('en-US');
+
+    function calc() {
+        if (!rateEl || !daysEl || !kmEl || !lateEl) return;
+        const daily = Math.max(0, Number(rateEl.value) || 0);
+        const days  = Math.max(1, Number(daysEl.value) || 1);
+        const km    = Math.max(0, Number(kmEl.value) || 0);
+        const late  = Math.max(0, Number(lateEl.value) || 0);
+        const cdw   = (cdwEl && cdwEl.checked) ? cdwPerDay : 0;
+
+        const basePlusCdw = days * (daily + cdw);
+        const extraKm = Math.max(0, km - (days * freeKmPerDay));
+        const fees = (extraKm * extraKmRate) + (late * latePerHour);
+        const deposit = basePlusCdw * (depositPct / 100);
+
+        if (baseOut) baseOut.textContent = fmt(basePlusCdw);
+        if (feesOut) feesOut.textContent = fmt(fees);
+        if (depOut)  depOut.textContent  = fmt(deposit);
+    }
+
+    [rateEl, daysEl, kmEl, lateEl, cdwEl].forEach((el) => {
+        if (!el) return;
+        el.addEventListener('input', calc);
+        el.addEventListener('change', calc);
+    });
+    calc();
 })();
 </script>
 

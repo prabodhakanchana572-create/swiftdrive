@@ -345,65 +345,20 @@ require_once __DIR__ . '/includes/header.php';
             </div>
         </section>
 
-        <!-- Interactive Live Rate & Penalty Estimator (Synced with Admin Rates) -->
-        <section class="py-5 border-top" id="rate-estimator">
-            <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
-                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
-                    <div>
-                        <span class="badge bg-warning-subtle text-dark border px-3 py-1 rounded-pill small fw-bold mb-1">TRANSPARENT PRICING</span>
-                        <h2 class="fw-bold mb-0" style="color: #0f3b57;">Live Trip &amp; Return Fee Estimator</h2>
-                        <div class="small text-muted">
-                            Active rates: <?= (int)$active_rates['free_km_per_day'] ?> km/day free &bull;
-                            LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?>/extra km &bull;
-                            LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
-                        </div>
-                    </div>
-                    <span class="badge bg-success-subtle text-success border px-3 py-2 rounded-pill" id="ratesSyncBadge">
-                        <i class="bi bi-broadcast me-1"></i> Live Rates Synced
+        <!-- Compact Rate Summary & Link to Customer Portal Estimator -->
+        <section class="py-4 border-top" id="rate-estimator">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                <div>
+                    <span class="badge bg-warning-subtle text-dark border px-2 py-1 rounded-pill small fw-bold me-2">TRANSPARENT PRICING</span>
+                    <span class="small text-secondary">
+                        Active rates: <strong><?= (int)$active_rates['free_km_per_day'] ?> km/day free</strong> &bull;
+                        <strong>LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?></strong>/extra km &bull;
+                        <strong>LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?></strong>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
                     </span>
                 </div>
-
-                <div class="row g-3">
-                    <div class="col-md-3">
-                        <label for="est_daily_rate" class="form-label small fw-semibold">Daily Rate (LKR)</label>
-                        <input type="number" id="est_daily_rate" class="form-control" value="9500" min="1000" step="500">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_days" class="form-label small fw-semibold">Rental Days</label>
-                        <input type="number" id="est_days" class="form-control" value="3" min="1" max="60">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_km_driven" class="form-label small fw-semibold">Total KM Driven</label>
-                        <input type="number" id="est_km_driven" class="form-control" value="500" min="0" step="10">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="est_late_hours" class="form-label small fw-semibold">Late Hours</label>
-                        <input type="number" id="est_late_hours" class="form-control" value="0" min="0" max="72">
-                    </div>
-                    <div class="col-md-3 d-flex align-items-end">
-                        <div class="form-check form-switch mb-2">
-                            <input class="form-check-input" type="checkbox" id="est_super_cdw">
-                            <label class="form-check-label small fw-semibold" for="est_super_cdw">
-                                Super CDW (+LKR <?= number_format((float)$active_rates['super_cdw_daily_lkr'], 0) ?>/day)
-                            </label>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-3 mt-3 pt-3 border-top align-items-center">
-                    <div class="col-sm-4">
-                        <div class="small text-muted">Estimated Base + CDW</div>
-                        <div class="fs-5 fw-bold" style="color: #0f3b57;" id="est_base_out">LKR 28,500</div>
-                    </div>
-                    <div class="col-sm-4">
-                        <div class="small text-muted">Estimated Extra KM &amp; Late Fees</div>
-                        <div class="fs-5 fw-bold text-danger" id="est_fees_out">LKR 3,250</div>
-                    </div>
-                    <div class="col-sm-4 text-sm-end">
-                        <div class="small text-muted">Est. Deposit (<?= (float)$active_rates['deposit_rate_pct'] ?>%)</div>
-                        <div class="fs-5 fw-bold text-primary" id="est_deposit_out">LKR 5,700</div>
-                    </div>
-                </div>
+                <a href="dashboards/customer.php#rate-estimator" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+                    Open Trip Fee Estimator <i class="bi bi-arrow-right ms-1"></i>
+                </a>
             </div>
         </section>
 

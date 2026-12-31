@@ -46,9 +46,10 @@ function swiftdrive_db_error_message(): string {
 }
 
 function db_last_error(): string {
-    global $SWIFTDRIVE_LAST_QUERY_ERROR, $conn;
-    if ($SWIFTDRIVE_LAST_QUERY_ERROR !== '') {
-        return $SWIFTDRIVE_LAST_QUERY_ERROR;
+    global $conn;
+    $last_query_error = (string)($GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] ?? '');
+    if ($last_query_error !== '') {
+        return $last_query_error;
     }
     return ($conn instanceof mysqli) ? (string)$conn->error : '';
 }
@@ -64,11 +65,10 @@ function db_get_conn(): ?mysqli {
 }
 
 function db_prepare_bind(mysqli $conn, string $sql, string $types = '', array $params = []): ?mysqli_stmt {
-    global $SWIFTDRIVE_LAST_QUERY_ERROR;
-    $SWIFTDRIVE_LAST_QUERY_ERROR = '';
+    $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = '';
     $stmt = $conn->prepare($sql);
     if (!$stmt) {
-        $SWIFTDRIVE_LAST_QUERY_ERROR = $conn->error;
+        $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $conn->error;
         return null;
     }
     if (!empty($params)) {
@@ -80,7 +80,7 @@ function db_prepare_bind(mysqli $conn, string $sql, string $types = '', array $p
             $refs[$i] = $val;
         }
         $bindArgs = [$types];
-        foreach ($refs as $k => &$ref) {
+        foreach ($refs as &$ref) {
             $bindArgs[] = &$ref;
         }
         call_user_func_array([$stmt, 'bind_param'], $bindArgs);
@@ -89,8 +89,7 @@ function db_prepare_bind(mysqli $conn, string $sql, string $types = '', array $p
 }
 
 function db_fetch_all(string $sql, string $types = '', array $params = []): array {
-    global $SWIFTDRIVE_LAST_QUERY_ERROR;
-    $SWIFTDRIVE_LAST_QUERY_ERROR = '';
+    $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = '';
     $conn = db_get_conn();
     if (!$conn) {
         return [];
@@ -98,7 +97,7 @@ function db_fetch_all(string $sql, string $types = '', array $params = []): arra
     if (empty($params)) {
         $res = $conn->query($sql);
         if (!$res) {
-            $SWIFTDRIVE_LAST_QUERY_ERROR = $conn->error;
+            $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $conn->error;
             return [];
         }
         $rows = [];
@@ -111,7 +110,7 @@ function db_fetch_all(string $sql, string $types = '', array $params = []): arra
     $stmt = db_prepare_bind($conn, $sql, $types, $params);
     if (!$stmt) return [];
     if (!$stmt->execute()) {
-        $SWIFTDRIVE_LAST_QUERY_ERROR = $stmt->error;
+        $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $stmt->error;
         $stmt->close();
         return [];
     }
@@ -133,8 +132,7 @@ function db_fetch_one(string $sql, string $types = '', array $params = []): ?arr
 }
 
 function db_execute(string $sql, string $types = '', array $params = []) {
-    global $SWIFTDRIVE_LAST_QUERY_ERROR;
-    $SWIFTDRIVE_LAST_QUERY_ERROR = '';
+    $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = '';
     $conn = db_get_conn();
     if (!$conn) {
         return false;
@@ -142,7 +140,7 @@ function db_execute(string $sql, string $types = '', array $params = []) {
     if (empty($params)) {
         $ok = $conn->query($sql);
         if (!$ok) {
-            $SWIFTDRIVE_LAST_QUERY_ERROR = $conn->error;
+            $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $conn->error;
             return false;
         }
         if (stripos(ltrim($sql), 'INSERT') === 0) {
@@ -154,7 +152,7 @@ function db_execute(string $sql, string $types = '', array $params = []) {
     if (!$stmt) return false;
     $ok = $stmt->execute();
     if (!$ok) {
-        $SWIFTDRIVE_LAST_QUERY_ERROR = $stmt->error;
+        $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $stmt->error;
         $stmt->close();
         return false;
     }
@@ -177,8 +175,7 @@ function db_run_transaction(callable $fn): bool {
         return true;
     } catch (Throwable $e) {
         $conn->rollback();
-        global $SWIFTDRIVE_LAST_QUERY_ERROR;
-        $SWIFTDRIVE_LAST_QUERY_ERROR = $e->getMessage();
+        $GLOBALS['SWIFTDRIVE_LAST_QUERY_ERROR'] = $e->getMessage();
         return false;
     }
 }

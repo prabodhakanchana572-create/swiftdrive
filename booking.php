@@ -155,65 +155,80 @@ $overlap_count = 0;
 $has_conflict = false;
 if (has_db_connection() && swiftdrive_is_valid_ymd($pickup_date) && swiftdrive_is_valid_ymd($return_date) && $return_date >= $pickup_date) {
     $overlap_count = swiftdrive_count_booking_overlaps((int)$vehicle['id'], $pickup_date, $return_date);
-    $has_conflict = ($overlap_count >= $vehicle_units);
+    $has_conflict = $overlap_count >= $vehicle_units;
 }
 
+$booked_ref_param = trim((string)($_GET['booked_ref'] ?? ''));
 $booking_success = false;
 $confirmed_ref = '';
 $deposit_amount = 0.0;
 $payment_status = 'unpaid';
 
+if ($booked_ref_param !== '' && preg_match('/^SWD-\d{4}-[A-F0-9]{6}$/i', $booked_ref_param)) {
+    $booking_success = true;
+    $confirmed_ref = strtoupper($booked_ref_param);
+    if (has_db_connection()) {
+        $saved_b = db_fetch_one("SELECT booking_ref, total_amount, payment_status FROM bookings WHERE booking_ref = ? LIMIT 1", "s", [$confirmed_ref]);
+        if ($saved_b) {
+            $payment_status = (string)($saved_b['payment_status'] ?? 'unpaid');
+            $deposit_amount = round((float)($saved_b['total_amount'] ?? 0) * 0.20, 2);
+        }
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $redirect_target = 'booking.php?vehicle_id=' . (int)$vehicle['id'];
+
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
         set_flash('error', 'Invalid security token. Please refresh and try again.');
-    } else {
-        $pickup_date = trim((string)($_POST['pickup_date'] ?? ''));
-        $return_date = trim((string)($_POST['return_date'] ?? ''));
-        $branch = trim((string)($_POST['pickup_branch'] ?? 'Negombo City Branch'));
-        if (!in_array($branch, ['Negombo City Branch', 'BIA Bandaranaike International Airport'], true)) {
-            $branch = 'Negombo City Branch';
-        }
-        $licence_no = trim((string)($_POST['driver_licence_number'] ?? ''));
-        $driver_name = trim((string)($_POST['driver_name'] ?? ''));
-        $driver_email = trim((string)($_POST['driver_email'] ?? ''));
-        $payment_method = (string)($_POST['payment_method'] ?? 'pay_at_pickup');
-        $super_cdw = isset($_POST['super_cdw']) ? 1 : 0;
+        header('Location: ' . $redirect_target, true, 303);
+        exit;
+    }
 
-        if ($driver_name === '') {
-            $driver_name = $prefill_name;
-        }
-        if ($driver_email === '') {
-            $driver_email = $prefill_email;
+    $pickup_date = trim((string)($_POST['pickup_date'] ?? ''));
+    $return_date = trim((string)($_POST['return_date'] ?? ''));
+    $branch = trim((string)($_POST['pickup_branch'] ?? 'Negombo City Branch'));
+    if (!in_array($branch, ['Negombo City Branch', 'BIA Bandaranaike International Airport'], true)) {
+        $branch = 'Negombo City Branch';
+    }
+    $licence_no = trim((string)($_POST['driver_licence_number'] ?? ''));
+    $driver_name = trim((string)($_POST['driver_name'] ?? ''));
+    $driver_email = trim((string)($_POST['driver_email'] ?? ''));
+    $payment_method = (string)($_POST['payment_method'] ?? 'pay_at_pickup');
+    $super_cdw = isset($_POST['super_cdw']) ? 1 : 0;
+
+    if ($driver_name === '') {
+        $driver_name = $prefill_name;
+    }
+    if ($driver_email === '') {
+        $driver_email = $prefill_email;
+    }
+
+    $errors = [];
+    if (!swiftdrive_is_valid_ymd($pickup_date) || !swiftdrive_is_valid_ymd($return_date)) {
+        $errors[] = 'Please select valid pick-up and return dates.';
+    } elseif ($return_date < $pickup_date) {
+        $errors[] = 'Return date cannot be earlier than pick-up date.';
+    }
+    if ($licence_no === '') {
+        $errors[] = 'Please provide the main driver’s licence number.';
+    }
+    if ($driver_email === '' || !filter_var($driver_email, FILTER_VALIDATE_EMAIL)) {
+        $errors[] = 'Please enter a valid driver email address.';
+    }
+    if ($payment_method === 'simulate_failed_card') {
+        $errors[] = 'Payment declined by issuing bank (simulated failed payment). No booking was created.';
+    }
+
+    if (empty($errors) && has_db_connection()) {
+        $conn = function_exists('db_get_conn') ? db_get_conn() : null;
+        $tx_started = false;
+        if ($conn instanceof mysqli) {
+            $tx_started = @$conn->begin_transaction();
         }
 
-        $errors = [];
-        if (!swiftdrive_is_valid_ymd($pickup_date) || !swiftdrive_is_valid_ymd($return_date)) {
-            $errors[] = 'Please select valid pick-up and return dates.';
-        } elseif ($return_date < $pickup_date) {
-            $errors[] = 'Return date cannot be earlier than pick-up date.';
-        }
-        if ($licence_no === '') {
-            $errors[] = 'Please provide the main driver’s licence number.';
-        }
-        if ($driver_email === '' || !filter_var($driver_email, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Please enter a valid driver email address.';
-        }
-        if ($payment_method === 'simulate_failed_card') {
-            $errors[] = 'Payment declined by issuing bank (simulated failed payment). No booking was created.';
-        }
-
-        if (empty($errors) && has_db_connection()) {
-            $conn = function_exists('db_conn') ? db_conn() : null;
-            $tx_started = false;
-            if ($conn instanceof mysqli) {
-                $tx_started = @$conn->begin_transaction();
-            }
-
-            // Re-read fresh vehicle stock inside transaction to avoid race-condition overlaps
+        try {
             $fresh_vehicle = db_fetch_one("SELECT * FROM vehicles WHERE id = ? FOR UPDATE", "i", [(int)$vehicle['id']]);
-            if (!$fresh_vehicle) {
-                $fresh_vehicle = db_fetch_one("SELECT * FROM vehicles WHERE id = ?", "i", [(int)$vehicle['id']]);
-            }
             $effective_units = max(1, (int)($fresh_vehicle['units_available'] ?? $fresh_vehicle['available_units'] ?? $vehicle_units));
 
             $overlap_count = swiftdrive_count_booking_overlaps((int)$vehicle['id'], $pickup_date, $return_date);
@@ -222,56 +237,106 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     @$conn->rollback();
                 }
                 $errors[] = "Selected vehicle has no available units for {$pickup_date} to {$return_date} ({$overlap_count}/{$effective_units} booked). Please pick another date range.";
-                $has_conflict = true;
             } else {
-                $days = swiftdrive_compute_rental_days($pickup_date, $return_date);
-                $daily_rate = (float)($fresh_vehicle['price_per_day'] ?? $vehicle['price_per_day']) + ($super_cdw ? 2500.0 : 0.0);
-                $total_amount = $days * $daily_rate;
-                $deposit_amount = round($total_amount * 0.20, 2);
-                $payment_status = ($payment_method === 'card_deposit_paid') ? 'paid' : 'unpaid';
-                $booking_ref = 'SWD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
-                $user_id = is_logged_in() ? (int)current_user()['id'] : 3;
+                $session_user_id = is_logged_in() ? (int)(current_user()['id'] ?? 0) : 0;
+                $user_id = $session_user_id;
+                if ($user_id <= 0) {
+                    $fallback_user = db_fetch_one("SELECT id FROM users ORDER BY id ASC LIMIT 1");
+                    $user_id = (int)($fallback_user['id'] ?? 0);
+                }
 
-                $insert_sql = "INSERT INTO bookings (booking_ref, user_id, vehicle_id, pickup_branch, return_branch, pickup_date, return_date, total_days, daily_rate, total_amount, driver_licence_number, booking_status, payment_status)
-                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)";
-                $inserted = db_execute($insert_sql, "siissssidsss", [
-                    $booking_ref, $user_id, (int)$vehicle['id'], $branch, $branch,
-                    $pickup_date, $return_date, $days, $daily_rate, $total_amount,
-                    $licence_no, $payment_status
-                ]);
-
-                if ($inserted !== false) {
-                    if (function_exists('swiftdrive_adjust_vehicle_units')) {
-                        swiftdrive_adjust_vehicle_units((int)$vehicle['id'], 'none', 'pending');
-                    }
-                    if ($tx_started && $conn instanceof mysqli) {
-                        @$conn->commit();
-                    }
-                    $booking_success = true;
-                    $confirmed_ref = $booking_ref;
-                    set_flash('success', "Booking confirmed! Reference: $booking_ref (20% refundable deposit: LKR " . number_format($deposit_amount, 0) . ")");
-                } else {
+                if ($user_id <= 0) {
                     if ($tx_started && $conn instanceof mysqli) {
                         @$conn->rollback();
                     }
-                    $errors[] = 'Could not save booking due to a database error. Please try again.';
+                    $errors[] = 'Please log in with a valid customer account before completing a booking.';
+                } else {
+                    $days = swiftdrive_compute_rental_days($pickup_date, $return_date);
+                    $daily_rate = (float)($fresh_vehicle['price_per_day'] ?? $vehicle['price_per_day']) + ($super_cdw ? 2500.0 : 0.0);
+                    $base_amount = round($days * $daily_rate, 2);
+                    $total_amount = $base_amount;
+                    $deposit_amount = round($total_amount * 0.20, 2);
+                    $payment_status = ($payment_method === 'card_deposit_paid') ? 'paid' : 'unpaid';
+                    $booking_ref = 'SWD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+
+                    // Inspect existing columns on bookings table
+                    $col_rows = db_fetch_all("SELECT COLUMN_NAME AS column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'bookings'") ?: [];
+                    $existing_cols = [];
+                    foreach ($col_rows as $cr) {
+                        $column_name = strtolower((string)($cr['column_name'] ?? $cr['COLUMN_NAME'] ?? ''));
+                        if ($column_name !== '') {
+                            $existing_cols[$column_name] = true;
+                        }
+                    }
+
+                    // These columns are part of the core bookings schema and must
+                    // always be inserted; metadata lookup is only for optional fields.
+                    $cols = ['booking_ref', 'user_id', 'vehicle_id', 'pickup_branch', 'return_branch', 'pickup_date', 'return_date', 'total_days', 'daily_rate', 'total_amount', 'driver_licence_number', 'booking_status', 'payment_status'];
+                    $placeholders = array_fill(0, count($cols), '?');
+                    $types = 'siissssiddsss';
+                    $params = [$booking_ref, $user_id, (int)$vehicle['id'], $branch, $branch, $pickup_date, $return_date, $days, $daily_rate, $total_amount, $licence_no, 'pending', $payment_status];
+
+                    $add_optional_col = function (string $col, string $type, $val) use (&$cols, &$placeholders, &$types, &$params, $existing_cols) {
+                        if (isset($existing_cols[strtolower($col)])) {
+                            $cols[] = $col;
+                            $placeholders[] = '?';
+                            $types .= $type;
+                            $params[] = $val;
+                        }
+                    };
+
+                    $add_optional_col('base_amount', 'd', $base_amount);
+                    $add_optional_col('deposit_amount', 'd', $deposit_amount);
+                    $add_optional_col('payment_method', 's', $payment_method);
+
+                    $insert_sql = "INSERT INTO bookings (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $placeholders) . ")";
+                    $inserted = db_execute($insert_sql, $types, $params);
+
+                    if ($inserted !== false) {
+                        if (function_exists('swiftdrive_adjust_vehicle_units')) {
+                            swiftdrive_adjust_vehicle_units((int)$vehicle['id'], 'none', 'pending');
+                        }
+                        if ($tx_started && $conn instanceof mysqli) {
+                            @$conn->commit();
+                        }
+                        set_flash('success', "Booking confirmed! Reference: {$booking_ref} (20% refundable deposit: LKR " . number_format($deposit_amount, 0) . ")");
+                        header('Location: booking.php?vehicle_id=' . (int)$vehicle['id'] . '&booked_ref=' . urlencode($booking_ref), true, 303);
+                        exit;
+                    } else {
+                        $db_err = function_exists('db_last_error') ? db_last_error() : '';
+                        if ($db_err === '' && $conn instanceof mysqli) {
+                            $db_err = $conn->error;
+                        }
+                        if ($tx_started && $conn instanceof mysqli) {
+                            @$conn->rollback();
+                        }
+                        error_log('SwiftDrive booking INSERT failed: ' . $db_err . ' | SQL: ' . $insert_sql);
+                        $errors[] = 'Could not save booking due to a database error.' . ($db_err !== '' ? ' (' . htmlspecialchars($db_err) . ')' : ' Please try again.');
+                    }
                 }
             }
-        } elseif (empty($errors)) {
-            $days = swiftdrive_compute_rental_days($pickup_date, $return_date);
-            $daily_rate = (float)$vehicle['price_per_day'] + ($super_cdw ? 2500.0 : 0.0);
-            $total_amount = $days * $daily_rate;
-            $deposit_amount = round($total_amount * 0.20, 2);
-            $payment_status = ($payment_method === 'card_deposit_paid') ? 'paid' : 'unpaid';
-            $booking_ref = 'SWD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
-            $booking_success = true;
-            $confirmed_ref = $booking_ref;
-            set_flash('success', "Booking confirmed! Reference: $booking_ref (20% refundable deposit: LKR " . number_format($deposit_amount, 0) . ")");
+        } catch (Throwable $e) {
+            if ($tx_started && $conn instanceof mysqli) {
+                @$conn->rollback();
+            }
+            error_log('SwiftDrive booking exception: ' . $e->getMessage());
+            $errors[] = 'Could not save booking due to a database error. (' . htmlspecialchars($e->getMessage()) . ')';
         }
+    } elseif (empty($errors)) {
+        $days = swiftdrive_compute_rental_days($pickup_date, $return_date);
+        $daily_rate = (float)$vehicle['price_per_day'] + ($super_cdw ? 2500.0 : 0.0);
+        $total_amount = $days * $daily_rate;
+        $deposit_amount = round($total_amount * 0.20, 2);
+        $booking_ref = 'SWD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        set_flash('success', "Booking confirmed! Reference: {$booking_ref} (20% refundable deposit: LKR " . number_format($deposit_amount, 0) . ")");
+        header('Location: booking.php?vehicle_id=' . (int)$vehicle['id'] . '&booked_ref=' . urlencode($booking_ref), true, 303);
+        exit;
+    }
 
-        if (!empty($errors)) {
-            set_flash('error', implode('<br>', $errors));
-        }
+    if (!empty($errors)) {
+        set_flash('error', implode('<br>', $errors));
+        header('Location: ' . $redirect_target, true, 303);
+        exit;
     }
 }
 
