@@ -1,0 +1,954 @@
+/**
+ * SwiftDrive Rentals - Modern Web App Stylesheet
+ * Negombo, Sri Lanka
+ * Clean coastal-slate palette, glassmorphic chrome, elevated SaaS cards
+ */
+
+:root {
+    /* Brand & Accent Colors */
+    --brand-navy: #0c2d48;
+    --brand-navy-dark: #071d30;
+    --brand-navy-hover: #144266;
+    --brand-teal: #0ea5e9;
+    --brand-teal-soft: #e0f2fe;
+    --brand-amber: #f59e0b;
+    --brand-amber-hover: #d97706;
+    --brand-amber-light: #fef3c7;
+
+    /* Neutral Surfaces & Borders */
+    --app-bg: #f4f7fb;
+    --surface-card: #ffffff;
+    --surface-glass: rgba(255, 255, 255, 0.86);
+    --brand-border: #e2e8f0;
+    --brand-border-strong: #cbd5e1;
+    --brand-bg-subtle: #f8fafc;
+
+    /* Text Hierarchy */
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+
+    /* Semantic Status Colors */
+    --brand-success: #10b981;
+    --brand-success-bg: #ecfdf5;
+    --brand-warning: #f59e0b;
+    --brand-warning-bg: #fffbeb;
+    --brand-danger-border: #fca5a5;
+    --brand-danger-bg: #fef2f2;
+
+    /* Elevation Shadows */
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 4px 14px -2px rgba(12, 45, 72, 0.07), 0 2px 6px -2px rgba(12, 45, 72, 0.04);
+    --shadow-lg: 0 18px 38px -8px rgba(12, 45, 72, 0.14), 0 4px 12px -4px rgba(12, 45, 72, 0.06);
+    --shadow-focus: 0 0 0 4px rgba(14, 165, 233, 0.16);
+
+    /* Radii & Motion */
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+html,
+body {
+    overflow-x: clip;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    color: var(--text-primary);
+    background-color: var(--app-bg);
+    background-image: radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.05) 0px, transparent 50%),
+                      radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.04) 0px, transparent 50%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Brand Logo Badge */
+.brand-badge {
+    width: 40px;
+    height: 40px;
+    background: linear-gradient(135deg, var(--brand-navy) 0%, #195380 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 4px 10px rgba(12, 45, 72, 0.22);
+    transition: transform 0.2s var(--ease-spring);
+}
+
+.brand-badge:hover {
+    transform: scale(1.04);
+}
+
+.brand-badge-light {
+    background: linear-gradient(135deg, #1e5f8c 0%, #0ea5e9 100%);
+    color: #ffffff;
+}
+
+.brand-title {
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--brand-navy);
+    line-height: 1.1;
+    display: block;
+}
+
+.brand-sub {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+    display: block;
+}
+
+/* Frosted Glass Sticky Navbar */
+header .navbar,
+nav.navbar.sticky-top,
+.navbar {
+    background-color: var(--surface-glass) !important;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+    transition: box-shadow 0.25s ease, background-color 0.25s ease;
+}
+
+.navbar.is-scrolled {
+    background-color: rgba(255, 255, 255, 0.95) !important;
+    box-shadow: 0 8px 24px -10px rgba(12, 45, 72, 0.12);
+}
+
+/* Header Navigation Links */
+.nav-link-custom {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-radius: 999px;
+    padding: 0.5rem 0.95rem;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+
+.nav-link-custom:hover {
+    color: var(--brand-navy);
+    background-color: rgba(14, 165, 233, 0.09);
+}
+
+.nav-link-custom.active {
+    background-color: var(--brand-navy);
+    color: #ffffff !important;
+    box-shadow: 0 2px 8px rgba(12, 45, 72, 0.2);
+}
+
+/* Layout Spacing & Sticky Header Offsets */
+header,
+nav.navbar,
+main.main-content {
+    margin-top: 0 !important;
+}
+
+main.main-content {
+    padding-top: 0.75rem !important;
+}
+
+main.main-content:has(.hero-banner-wrapper) {
+    padding-top: 0 !important;
+}
+
+.navbar.sticky-top + .container,
+.navbar.sticky-top + .container-fluid,
+.navbar.sticky-top + section,
+.checkout-navbar.sticky-top + main,
+.checkout-navbar.sticky-top + .container,
+.checkout-navbar.sticky-top + .container-fluid,
+.checkout-navbar.sticky-top + section {
+    padding-top: 0.75rem !important;
+}
+
+body.dashboard-page main.main-content,
+body[class*="dashboard"] main.main-content,
+.dashboard-layout main.main-content,
+main.dashboard-main,
+[class*="dashboard"] > .container,
+[class*="dashboard"] > .container-fluid {
+    padding-top: 0.25rem !important;
+    margin-top: 0 !important;
+}
+
+.navbar.sticky-top + main.main-content > .container:first-child,
+.navbar.sticky-top + main.main-content > .container-fluid:first-child,
+.navbar.sticky-top + main.main-content .py-4:first-child,
+.navbar.sticky-top + main.main-content .py-5:first-child {
+    padding-top: 0.5rem !important;
+    margin-top: 0 !important;
+}
+
+[id] {
+    scroll-margin-top: 6.5rem;
+}
+
+/* Hero Section Slider */
+main .hero-banner-wrapper,
+main #heroSliderCarousel.hero-banner-wrapper,
+.hero-banner-wrapper {
+    position: relative;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    overflow: hidden;
+    background-color: #0f2940;
+    box-shadow: var(--shadow-lg);
+    min-height: clamp(600px, 86vh, 960px);
+}
+
+#heroSliderCarousel .carousel-inner,
+#heroSliderCarousel .carousel-item {
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+.hero-slider-item {
+    position: relative;
+    min-height: clamp(600px, 86vh, 960px);
+    background-color: var(--brand-navy-dark);
+}
+
+#heroSliderCarousel.carousel-fade .carousel-item {
+    opacity: 0;
+    transform: translateX(24px);
+    transition: opacity 0.85s var(--ease-spring), transform 0.95s var(--ease-spring);
+    visibility: hidden;
+}
+
+#heroSliderCarousel.carousel-fade .carousel-item.active,
+#heroSliderCarousel.carousel-fade .carousel-item-next.carousel-item-start,
+#heroSliderCarousel.carousel-fade .carousel-item-prev.carousel-item-end {
+    opacity: 1;
+    transform: translateX(0);
+    visibility: visible;
+}
+
+#heroSliderCarousel.carousel-fade .active.carousel-item-start,
+#heroSliderCarousel.carousel-fade .active.carousel-item-end {
+    opacity: 0;
+    transform: translateX(-24px);
+}
+
+.hero-banner-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center bottom;
+}
+
+.hero-overlay-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(95deg, rgba(7, 29, 48, 0.56) 0%, rgba(12, 45, 72, 0.22) 46%, rgba(12, 45, 72, 0.02) 78%, rgba(12, 45, 72, 0) 100%),
+                linear-gradient(180deg, rgba(7, 29, 48, 0.16) 0%, rgba(0, 0, 0, 0) 50%, rgba(7, 29, 48, 0.22) 100%);
+    z-index: 1;
+    pointer-events: none;
+}
+
+.hero-overlay-content {
+    position: relative;
+    z-index: 2;
+    padding: 5.5rem clamp(1.5rem, 6vw, 5rem) 4.5rem;
+    max-width: 1320px;
+    width: 100%;
+    margin: 0 auto;
+    min-height: clamp(600px, 86vh, 960px);
+    display: flex;
+    align-items: center;
+}
+
+.hero-overlay-inner {
+    max-width: 660px;
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.65s var(--ease-spring) 0.12s, transform 0.75s var(--ease-spring) 0.12s;
+}
+
+.carousel-item.active .hero-overlay-inner {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Glass Pill Indicators */
+#heroSliderCarousel .carousel-indicators,
+.hero-slider-indicators {
+    position: absolute;
+    top: 24px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background-color: rgba(7, 29, 48, 0.45);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    z-index: 10;
+}
+
+.hero-slider-indicators [data-bs-target] {
+    width: 22px;
+    height: 6px;
+    padding: 0;
+    margin: 0;
+    text-indent: 0;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.42);
+    border: none;
+    transition: width 0.35s var(--ease-spring), background-color 0.35s ease;
+    cursor: pointer;
+}
+
+.hero-slider-indicators .active {
+    background-color: var(--brand-amber);
+    width: 42px;
+}
+
+.hero-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    backdrop-filter: blur(6px);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: #fde68a;
+    text-transform: uppercase;
+    margin-bottom: 1.25rem;
+}
+
+.hero-title {
+    font-size: clamp(2.25rem, 4vw, 3.6rem);
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    text-shadow: 0 4px 18px rgba(0, 0, 0, 0.38);
+}
+
+.hero-subtitle {
+    font-size: 1.1rem;
+    color: #e2e8f0;
+    line-height: 1.65;
+    margin-top: 1.1rem;
+    margin-bottom: 2rem;
+    max-width: 560px;
+}
+
+.btn-hero-explore {
+    background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.95rem;
+    padding: 0.85rem 1.85rem;
+    border-radius: 12px;
+    border: none;
+    transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease, filter 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    box-shadow: 0 8px 22px -4px rgba(234, 88, 12, 0.45);
+}
+
+.btn-hero-explore:hover {
+    color: #ffffff;
+    filter: brightness(1.06);
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px -4px rgba(234, 88, 12, 0.55);
+}
+
+/* Floating Search & Filter Bar */
+.search-bar-card {
+    background: var(--surface-card);
+    border: 1px solid rgba(226, 232, 240, 0.95);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding: 1.35rem;
+}
+
+.search-field-box {
+    border: 1.5px solid var(--brand-border);
+    border-radius: var(--radius-md);
+    padding: 0.7rem 0.95rem;
+    background-color: var(--brand-bg-subtle);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    position: relative;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-field-box:hover {
+    border-color: var(--brand-border-strong);
+    background-color: #ffffff;
+}
+
+.search-field-box:focus-within {
+    border-color: var(--brand-teal);
+    background-color: #ffffff;
+    box-shadow: var(--shadow-focus);
+}
+
+.search-field-box label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-bottom: 0.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.search-field-box select,
+.search-field-box input {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--text-primary);
+    outline: none;
+    cursor: pointer;
+    width: 100%;
+}
+
+.btn-search-fleet {
+    background: linear-gradient(135deg, var(--brand-navy) 0%, #154e75 100%);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.95rem;
+    border-radius: var(--radius-md);
+    padding: 0.85rem 1.5rem;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
+    height: 100%;
+    min-height: 54px;
+    box-shadow: 0 6px 16px -4px rgba(12, 45, 72, 0.35);
+    transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-search-fleet:hover {
+    color: #ffffff;
+    filter: brightness(1.08);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px -4px rgba(12, 45, 72, 0.42);
+}
+
+/* Fleet Filter Pills */
+.filter-pills-container {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.filter-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.5rem 1.1rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background-color: #ffffff;
+    text-decoration: none;
+    border: 1.5px solid var(--brand-border);
+    box-shadow: var(--shadow-sm);
+    transition: all 0.2s var(--ease-spring);
+}
+
+.filter-pill:hover {
+    border-color: var(--brand-teal);
+    color: var(--brand-navy);
+    background-color: var(--brand-teal-soft);
+    transform: translateY(-1px);
+}
+
+.filter-pill.active {
+    background-color: var(--brand-navy);
+    border-color: var(--brand-navy);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(12, 45, 72, 0.22);
+}
+
+/* Vehicle Fleet Cards */
+.vehicle-card {
+    background: var(--surface-card);
+    border: 1px solid var(--brand-border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.28s var(--ease-spring), box-shadow 0.28s var(--ease-spring), border-color 0.2s ease;
+}
+
+.vehicle-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--shadow-lg);
+    border-color: rgba(14, 165, 233, 0.35);
+}
+
+.vehicle-card-img-wrap {
+    position: relative;
+    width: 100%;
+    height: 210px;
+    background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+    overflow: hidden;
+}
+
+.vehicle-card-img-wrap.is-empty::after {
+    content: 'Vehicle photo slot — add image';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    text-align: center;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.03em;
+    pointer-events: none;
+}
+
+.vehicle-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.45s var(--ease-spring);
+}
+
+.vehicle-card:hover .vehicle-card-img {
+    transform: scale(1.05);
+}
+
+/* Status Pills */
+.status-pill {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.32rem 0.78rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.status-available {
+    background-color: rgba(236, 253, 245, 0.94);
+    color: #047857;
+    border: 1px solid #6ee7b7;
+}
+
+.status-limited {
+    background-color: rgba(255, 251, 235, 0.94);
+    color: #b45309;
+    border: 1px solid #fcd34d;
+}
+
+.status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: currentColor;
+}
+
+.vehicle-card-body {
+    padding: 1.35rem;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+.vehicle-category-sub {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--brand-teal);
+    margin-bottom: 0.2rem;
+}
+
+.vehicle-name-title {
+    font-size: 1.2rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    color: var(--brand-navy);
+    margin-bottom: 0.7rem;
+}
+
+.vehicle-specs-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem 0.85rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    padding-bottom: 0.95rem;
+    margin-bottom: 0.95rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.spec-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-weight: 600;
+}
+
+.vehicle-pricing-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: auto;
+    margin-bottom: 1.1rem;
+}
+
+.price-label {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.price-val-day {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--brand-navy);
+}
+
+.price-val-week {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.btn-reserve-vehicle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.76rem 1rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--brand-navy);
+    color: #ffffff;
+    font-size: 0.92rem;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.2s ease, transform 0.2s var(--ease-spring), box-shadow 0.2s ease;
+}
+
+.btn-reserve-vehicle:hover {
+    background-color: var(--brand-navy-hover);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px rgba(12, 45, 72, 0.2);
+}
+
+/* Category Cards */
+.category-card {
+    background: var(--surface-card);
+    border: 1px solid var(--brand-border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.28s var(--ease-spring), box-shadow 0.28s var(--ease-spring), border-color 0.2s ease;
+    box-shadow: var(--shadow-sm);
+}
+
+.category-card:hover {
+    transform: translateY(-6px);
+    box-shadow: var(--shadow-lg);
+    border-color: rgba(14, 165, 233, 0.35);
+    color: inherit;
+}
+
+.category-card-img-wrap {
+    position: relative;
+    width: 100%;
+    height: 215px;
+    background-color: #e2e8f0;
+    overflow: hidden;
+}
+
+.category-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.45s var(--ease-spring);
+}
+
+.category-card:hover .category-card-img {
+    transform: scale(1.06);
+}
+
+.category-card-pill {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    background: rgba(12, 45, 72, 0.88);
+    backdrop-filter: blur(8px);
+    color: #ffffff;
+    padding: 0.32rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    z-index: 2;
+}
+
+.category-card-rate-pill {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(6px);
+    color: var(--brand-navy);
+    padding: 0.28rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    box-shadow: var(--shadow-md);
+    z-index: 2;
+}
+
+.category-card-body {
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+.category-card-title {
+    font-size: 1.32rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    color: var(--brand-navy);
+    margin-bottom: 0.4rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.category-card-desc {
+    font-size: 0.885rem;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin-bottom: 1.25rem;
+    flex-grow: 1;
+}
+
+.category-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 1rem;
+    border-top: 1px solid #f1f5f9;
+}
+
+.category-fleet-count {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.category-explore-cta {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--brand-teal);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: transform 0.2s var(--ease-spring), color 0.2s ease;
+}
+
+.category-card:hover .category-explore-cta {
+    transform: translateX(4px);
+    color: var(--brand-amber-hover);
+}
+
+/* Branch Selector Radio Cards */
+.branch-radio-box {
+    border: 1.5px solid var(--brand-border);
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+    padding: 1rem 1.15rem;
+    cursor: pointer;
+    transition: all 0.2s var(--ease-spring);
+}
+
+.branch-radio-box:hover {
+    border-color: var(--brand-teal);
+    background: #f0f9ff;
+}
+
+.branch-radio-box.selected {
+    border-color: var(--brand-navy);
+    background: #f0f7ff;
+    box-shadow: 0 0 0 3px rgba(12, 45, 72, 0.1);
+}
+
+/* Site Footer */
+.site-footer {
+    background: linear-gradient(180deg, var(--brand-navy) 0%, var(--brand-navy-dark) 100%);
+}
+
+.site-footer .hover-white:hover {
+    color: #ffffff !important;
+}
+
+.tracking-wider {
+    letter-spacing: 0.08em;
+}
+
+/* Flash / Welcome Banners */
+.flash-banner-wrap,
+.alert.alert-dismissible {
+    margin-bottom: 0.75rem;
+    border-radius: var(--radius-md);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.flash-banner-wrap .alert {
+    margin-bottom: 0.25rem !important;
+}
+
+.flash-banner-wrap:empty {
+    display: none !important;
+}
+
+/* Filter Animation Utility */
+@keyframes sd-card-pop {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.js-vehicle-item.is-revealed {
+    animation: sd-card-pop 0.32s var(--ease-spring) forwards;
+}
+
+/* Responsive Tweaks */
+@media (max-width: 768px) {
+    main .hero-banner-wrapper,
+    main #heroSliderCarousel.hero-banner-wrapper,
+    .hero-banner-wrapper,
+    .hero-slider-item,
+    .hero-overlay-content {
+        min-height: 490px;
+    }
+    .hero-title {
+        font-size: 2rem;
+    }
+    .hero-overlay-content {
+        padding: 4.5rem 1.25rem 3.5rem;
+    }
+    #heroSliderCarousel .carousel-indicators,
+    .hero-slider-indicators {
+        top: 16px;
+        padding: 5px 10px;
+    }
+}
+
+/* Smooth Cross-Document Page Transitions */
+@view-transition {
+    navigation: auto;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 0.2s;
+    animation-timing-function: var(--ease-spring);
+}
+
+::view-transition-old(root) {
+    animation-name: sd-fade-out;
+}
+
+::view-transition-new(root) {
+    animation-name: sd-fade-in;
+}
+
+@keyframes sd-fade-out {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+}
+
+@keyframes sd-fade-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+@supports not (view-transition-name: none) {
+    .main-content {
+        animation: sd-page-enter 0.24s var(--ease-spring);
+    }
+}
+
+@keyframes sd-page-enter {
+    from { opacity: 0.88; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
+    html { scroll-behavior: auto; }
+    .main-content,
+    .js-vehicle-item.is-revealed {
+        animation: none !important;
+        transition: none !important;
+    }
+}

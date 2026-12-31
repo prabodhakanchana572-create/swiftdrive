@@ -1,0 +1,65 @@
+USE `swiftdrive_rentals`;
+
+SET @dbname = DATABASE();
+
+-- Add missing inspection/penalty columns on bookings only if they do not exist
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'pickup_odometer') = 0,
+    'ALTER TABLE bookings ADD COLUMN pickup_odometer INT UNSIGNED NULL DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'return_odometer') = 0,
+    'ALTER TABLE bookings ADD COLUMN return_odometer INT UNSIGNED NULL DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'fuel_level_pickup') = 0,
+    'ALTER TABLE bookings ADD COLUMN fuel_level_pickup TINYINT UNSIGNED NULL DEFAULT 100', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'fuel_level_return') = 0,
+    'ALTER TABLE bookings ADD COLUMN fuel_level_return TINYINT UNSIGNED NULL DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'actual_return_at') = 0,
+    'ALTER TABLE bookings ADD COLUMN actual_return_at DATETIME NULL DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'late_hours') = 0,
+    'ALTER TABLE bookings ADD COLUMN late_hours DECIMAL(6,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'extra_km') = 0,
+    'ALTER TABLE bookings ADD COLUMN extra_km INT NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'mileage_charge_lkr') = 0,
+    'ALTER TABLE bookings ADD COLUMN mileage_charge_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'fuel_charge_lkr') = 0,
+    'ALTER TABLE bookings ADD COLUMN fuel_charge_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'late_penalty_lkr') = 0,
+    'ALTER TABLE bookings ADD COLUMN late_penalty_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'damage_penalty_lkr') = 0,
+    'ALTER TABLE bookings ADD COLUMN damage_penalty_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = 'bookings' AND COLUMN_NAME = 'condition_notes') = 0,
+    'ALTER TABLE bookings ADD COLUMN condition_notes TEXT NULL DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS vehicle_condition_reports (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    booking_id INT UNSIGNED NOT NULL,
+    vehicle_id INT UNSIGNED NOT NULL,
+    stage ENUM('pickup', 'return') NOT NULL DEFAULT 'return',
+    photo_path VARCHAR(255) NOT NULL,
+    notes VARCHAR(500) NULL DEFAULT NULL,
+    uploaded_by INT UNSIGNED NULL DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_booking_stage (booking_id, stage),
+    INDEX idx_vehicle_stage (vehicle_id, stage)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
