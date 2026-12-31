@@ -192,18 +192,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && has_db_connection() && $user_id > 0
     }
 }
 
+$status_filter = strtolower(trim((string)($_GET['status'] ?? 'all')));
 $bookings = [];
 $user_reviews_by_booking = [];
-$user_reviews_by_vehicle = [];
+$status_counts = ['all' => 0, 'pending' => 0, 'confirmed' => 0, 'active' => 0, 'completed' => 0, 'cancelled' => 0];
 
 if (has_db_connection() && $user_id > 0) {
-    $bookings = db_fetch_all("
+    $all_bookings = db_fetch_all("
         SELECT b.*, v.make, v.model, v.category, v.registration_number, v.image_url
         FROM bookings b
         JOIN vehicles v ON b.vehicle_id = v.id
         WHERE b.user_id = ?
         ORDER BY b.created_at DESC, b.id DESC
     ", "i", [$user_id]) ?: [];
+
+    foreach ($all_bookings as $ab) {
+        $status_counts['all']++;
+        $st = strtolower(trim((string)($ab['booking_status'] ?? 'pending')));
+        if (isset($status_counts[$st])) {
+            $status_counts[$st]++;
+        }
+        if ($status_filter === 'all' || $status_filter === '' || $st === $status_filter) {
+            $bookings[] = $ab;
+        }
+    }
 
     if (swiftdrive_cust_has_table('reviews')) {
         $my_reviews = db_fetch_all("SELECT * FROM reviews WHERE user_id = ? ORDER BY id DESC", "i", [$user_id]) ?: [];
@@ -356,6 +368,16 @@ require_once __DIR__ . '/../includes/header.php';
             </a>
         </div>
 
+        <!-- Status Filter Pills -->
+        <div class="d-flex flex-wrap gap-2 mb-4">
+            <?php foreach (['all' => 'All', 'pending' => 'Pending', 'confirmed' => 'Confirmed', 'active' => 'Active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $k => $lbl): ?>
+                <a href="customer.php?status=<?= urlencode($k) ?>"
+                   class="btn btn-sm rounded-pill px-3 <?= $status_filter === $k ? 'btn-primary' : 'btn-outline-secondary' ?>">
+                    <?= $lbl ?> <span class="badge bg-light text-dark ms-1"><?= (int)($status_counts[$k] ?? 0) ?></span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+
         <?php if ($flash_msg !== ''): ?>
             <div class="alert alert-<?= htmlspecialchars($flash_type) ?> rounded-4 shadow-sm mb-4">
                 <?= htmlspecialchars($flash_msg) ?>
@@ -364,8 +386,8 @@ require_once __DIR__ . '/../includes/header.php';
 
         <?php if (empty($bookings)): ?>
             <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
-                <h4 class="fw-bold text-secondary mb-2">No bookings found yet</h4>
-                <p class="text-muted mb-3">Once you reserve a vehicle, your booking card and voucher will appear here.</p>
+                <h4 class="fw-bold text-secondary mb-2">No bookings found for this filter</h4>
+                <p class="text-muted mb-3">Try another status tab or reserve a vehicle from our fleet.</p>
                 <a href="../fleet.php" class="btn btn-primary rounded-pill px-4 mx-auto">Browse Fleet</a>
             </div>
         <?php else: ?>
@@ -762,7 +784,6 @@ require_once __DIR__ . '/../includes/header.php';
         }
     });
 
-    // Fallback close handlers if Bootstrap JS is missing
     if (reviewEl && !window.bootstrap) {
         reviewEl.querySelectorAll('[data-bs-dismiss="modal"], .btn-close').forEach((closeBtn) => {
             closeBtn.addEventListener('click', () => {

@@ -11,6 +11,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initBranchPicker();
     initDateValidationAndCalculation();
     initCategoryFilters();
+    initLiveRateEstimator();
+    initRatesBroadcastSync();
 });
 
 function initNavbarScrollEffect() {
@@ -155,6 +157,70 @@ function initCategoryFilters() {
             });
             if (countDisplay) countDisplay.innerText = `Showing ${visibleCount} vehicle${visibleCount !== 1 ? 's' : ''}`;
         });
+    });
+}
+
+function initLiveRateEstimator() {
+    const dailyEl = document.getElementById('est_daily_rate');
+    const daysEl = document.getElementById('est_days');
+    const kmEl = document.getElementById('est_km_driven');
+    const lateEl = document.getElementById('est_late_hours');
+    const cdwEl = document.getElementById('est_super_cdw');
+    const baseOut = document.getElementById('est_base_out');
+    const feesOut = document.getElementById('est_fees_out');
+    const depOut = document.getElementById('est_deposit_out');
+    if (!dailyEl || !daysEl || !kmEl || !lateEl || !baseOut || !feesOut || !depOut) return;
+
+    const rates = window.SWIFTDRIVE_ACTIVE_RATES || {};
+    const freeKmPerDay = Number(rates.free_km_per_day ?? 150);
+    const extraKmRate = Number(rates.extra_km_rate_lkr ?? 65);
+    const lateRate = Number(rates.late_penalty_per_hour ?? 1200);
+    const cdwDaily = Number(rates.super_cdw_daily_lkr ?? 2500);
+    const depositPct = Number(rates.deposit_rate_pct ?? 20);
+
+    const fmt = (n) => 'LKR ' + Math.round(Math.max(0, n)).toLocaleString('en-US');
+
+    function recalc() {
+        const daily = Math.max(0, Number(dailyEl.value) || 0);
+        const days = Math.max(1, Number(daysEl.value) || 1);
+        const km = Math.max(0, Number(kmEl.value) || 0);
+        const lateHrs = Math.max(0, Number(lateEl.value) || 0);
+        const cdw = (cdwEl && cdwEl.checked) ? (days * cdwDaily) : 0;
+
+        const base = days * daily;
+        const extraKm = Math.max(0, km - (days * freeKmPerDay));
+        const kmFee = extraKm * extraKmRate;
+        const lateFee = lateHrs * lateRate;
+        const deposit = (base * depositPct) / 100;
+
+        baseOut.textContent = fmt(base + cdw);
+        feesOut.textContent = fmt(kmFee + lateFee);
+        depOut.textContent = fmt(deposit);
+    }
+
+    [dailyEl, daysEl, kmEl, lateEl, cdwEl].forEach(el => {
+        if (el) el.addEventListener('input', recalc);
+        if (el && el.type === 'checkbox') el.addEventListener('change', recalc);
+    });
+    recalc();
+}
+
+function initRatesBroadcastSync() {
+    const badge = document.getElementById('ratesSyncBadge');
+    const markUpdated = () => {
+        if (!badge) return;
+        badge.className = 'badge bg-warning-subtle text-dark border px-3 py-2 rounded-pill';
+        badge.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i> Rates Updated in Admin — Reloading...';
+        setTimeout(() => window.location.reload(), 900);
+    };
+    if ('BroadcastChannel' in window) {
+        const ch = new BroadcastChannel('swiftdrive_rates_v1');
+        ch.onmessage = (ev) => {
+            if (ev && ev.data && ev.data.type === 'rates_updated') markUpdated();
+        };
+    }
+    window.addEventListener('storage', (ev) => {
+        if (ev.key === 'swiftdrive_rates_updated_at') markUpdated();
     });
 }
 

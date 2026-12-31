@@ -112,6 +112,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && has_db_connection()) {
                     $flash_msg = "Updated vehicle #{$vehicle_id} to {$next_units} available unit(s).";
                 }
             }
+        } elseif ($action === 'create_staff_account') {
+            $full_name = trim((string)($_POST['full_name'] ?? ''));
+            $email = strtolower(trim((string)($_POST['email'] ?? '')));
+            $phone = trim((string)($_POST['phone'] ?? ''));
+            $branch = trim((string)($_POST['branch'] ?? 'Negombo'));
+            $role = strtolower(trim((string)($_POST['role'] ?? 'staff')));
+            $raw_pass = (string)($_POST['password'] ?? 'SwiftDrive@2027');
+            if (!in_array($role, ['customer', 'staff', 'fleet_manager', 'admin'], true)) {
+                $role = 'staff';
+            }
+            if ($full_name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $flash_msg = 'Please enter a valid full name and email for the staff account.';
+                $flash_type = 'danger';
+            } else {
+                $exists = db_fetch_one("SELECT id FROM users WHERE email = ? LIMIT 1", "s", [$email]);
+                if ($exists) {
+                    $flash_msg = "An account with email {$email} already exists.";
+                    $flash_type = 'warning';
+                } else {
+                    $hash = password_hash($raw_pass !== '' ? $raw_pass : 'SwiftDrive@2027', PASSWORD_DEFAULT);
+                    $has_branch = swiftdrive_admin_has_col('users', 'branch');
+                    $has_status = swiftdrive_admin_has_col('users', 'status');
+                    $cols = ['full_name', 'email', 'password_hash', 'phone', 'role'];
+                    $phs  = ['?', '?', '?', '?', '?'];
+                    $types = 'sssss';
+                    $params = [$full_name, $email, $hash, $phone, $role];
+                    if ($has_branch) { $cols[] = 'branch'; $phs[] = '?'; $types .= 's'; $params[] = $branch; }
+                    if ($has_status) { $cols[] = 'status'; $phs[] = '?'; $types .= 's'; $params[] = 'active'; }
+                    db_execute(
+                        "INSERT INTO users (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $phs) . ")",
+                        $types,
+                        $params
+                    );
+                    $flash_msg = "Account created for {$full_name} ({$role}).";
+                }
+            }
+        } elseif ($action === 'update_user_role') {
+            $uid = (int)($_POST['user_id'] ?? 0);
+            $role = strtolower(trim((string)($_POST['role'] ?? 'staff')));
+            if ($uid > 0 && in_array($role, ['customer', 'staff', 'fleet_manager', 'admin'], true)) {
+                db_execute("UPDATE users SET role = ? WHERE id = ?", "si", [$role, $uid]);
+                $flash_msg = "Updated role for user #{$uid} to " . strtoupper($role) . ".";
+            }
+        } elseif ($action === 'save_vehicle_tariff') {
+            $vid = (int)($_POST['vehicle_id'] ?? 0);
+            $daily = max(0.0, (float)($_POST['price_per_day'] ?? 0));
+            $weekly = max(0.0, (float)($_POST['price_per_week'] ?? ($daily * 6)));
+            $deposit = max(0.0, (float)($_POST['refundable_deposit'] ?? 0));
+            $effective_from = trim((string)($_POST['effective_from'] ?? date('Y-m-d')));
+            if ($vid > 0 && $daily > 0) {
+                $has_day = swiftdrive_admin_has_col('vehicles', 'price_per_day');
+                $has_wk  = swiftdrive_admin_has_col('vehicles', 'price_per_week');
+                $has_dep = swiftdrive_admin_has_col('vehicles', 'refundable_deposit');
+                $has_eff = swiftdrive_admin_has_col('vehicles', 'tariff_effective_from');
+                $sets = []; $types = ''; $params = [];
+                if ($has_day) { $sets[] = 'price_per_day = ?'; $types .= 'd'; $params[] = $daily; }
+                if ($has_wk)  { $sets[] = 'price_per_week = ?'; $types .= 'd'; $params[] = $weekly; }
+                if ($has_dep) { $sets[] = 'refundable_deposit = ?'; $types .= 'd'; $params[] = $deposit; }
+                if ($has_eff && preg_match('/^\d{4}-\d{2}-\d{2}$/', $effective_from)) {
+                    $sets[] = 'tariff_effective_from = ?'; $types .= 's'; $params[] = $effective_from;
+                }
+                if (!empty($sets)) {
+                    $types .= 'i'; $params[] = $vid;
+                    db_execute("UPDATE vehicles SET " . implode(', ', $sets) . " WHERE id = ?", $types, $params);
+                }
+                $flash_msg = "Saved tariff for vehicle #{$vid} (LKR " . number_format($daily, 0) . "/day, LKR " . number_format($weekly, 0) . "/wk). Applies to new reservations.";
+            }
         } elseif ($action === 'mark_inquiry_read') {
             $inq_id = (int)($_POST['inquiry_id'] ?? 0);
             if ($inq_id > 0 && swiftdrive_admin_has_table('inquiries')) {
@@ -167,6 +234,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && has_db_connection()) {
     }
 }
 
+$booking_status_filter = strtolower(trim((string)($_GET['status'] ?? '')));
+$booking_search = trim((string)($_GET['q'] ?? ''));
+
 $kpis = [
     'total_revenue'      => 0.0,
     'pending_revenue'    => 0.0,
@@ -181,6 +251,8 @@ $kpis = [
     'avg_rating'         => 0.0,
 ];
 
+$staff_search = trim((string)($_GET['staff_q'] ?? ''));
+$staff_accounts = [];
 $bookings = [];
 $vehicles = [];
 $category_stats = [];
@@ -228,7 +300,23 @@ if (has_db_connection()) {
         $kpis['total_users'] = (int)$usr_summary['usr_cnt'];
     }
 
-    $bookings = db_fetch_all("
+    $where_parts = [];
+    $b_types = '';
+    $b_params = [];
+    if (in_array($booking_status_filter, ['pending', 'confirmed', 'active', 'completed', 'cancelled'], true)) {
+        $where_parts[] = "LOWER(b.booking_status) = ?";
+        $b_types .= 's';
+        $b_params[] = $booking_status_filter;
+    }
+    if ($booking_search !== '') {
+        $where_parts[] = "(b.booking_ref LIKE ? OR u.full_name LIKE ? OR u.email LIKE ? OR v.registration_number LIKE ?)";
+        $like = '%' . $booking_search . '%';
+        $b_types .= 'ssss';
+        array_push($b_params, $like, $like, $like, $like);
+    }
+    $where_sql = !empty($where_parts) ? (' WHERE ' . implode(' AND ', $where_parts)) : '';
+
+    $bookings_sql = "
         SELECT b.*,
                u.full_name AS customer_name,
                u.email AS customer_email,
@@ -236,16 +324,35 @@ if (has_db_connection()) {
         FROM bookings b
         LEFT JOIN users u ON u.id = b.user_id
         LEFT JOIN vehicles v ON v.id = b.vehicle_id
+        {$where_sql}
         ORDER BY b.id DESC
-    ") ?: [];
+    ";
+    $bookings = ($b_types !== '')
+        ? (db_fetch_all($bookings_sql, $b_types, $b_params) ?: [])
+        : (db_fetch_all($bookings_sql) ?: []);
 
     $vehicles = db_fetch_all("
-        SELECT id, make, model, year, category, registration_number, price_per_day,
+        SELECT id, make, model, year, category, registration_number, price_per_day, price_per_week,
                {$avail_expr} AS available,
                {$units_expr} AS units_available
         FROM vehicles v
         ORDER BY id ASC
     ") ?: [];
+
+
+    $staff_sql = "SELECT id, full_name, email, phone, role FROM users WHERE role IN ('admin', 'staff', 'fleet_manager')";
+    if ($staff_search !== '') {
+        $like_s = '%' . $staff_search . '%';
+        $staff_accounts = db_fetch_all(
+            $staff_sql . " AND (full_name LIKE ? OR email LIKE ? OR role LIKE ?) ORDER BY FIELD(role, 'admin', 'fleet_manager', 'staff'), id ASC",
+            "sss",
+            [$like_s, $like_s, $like_s]
+        ) ?: [];
+    } else {
+        $staff_accounts = db_fetch_all(
+            $staff_sql . " ORDER BY FIELD(role, 'admin', 'fleet_manager', 'staff'), id ASC"
+        ) ?: [];
+    }
 
     $category_stats = db_fetch_all("
         SELECT v.category,
@@ -343,10 +450,11 @@ require_once __DIR__ . '/../includes/header.php';
             <div>
                 <span class="badge bg-danger rounded-pill px-3 py-1 small fw-bold mb-1">SUPER ADMIN</span>
                 <h1 class="fw-bold mb-1" style="color: #0f3b57;">Admin Control Panel</h1>
-                <p class="text-secondary mb-0">Revenue analytics, booking lifecycle, latest rates, customer inquiries, reviews, and live fleet stock.</p>
+                <p class="text-secondary mb-0">Revenue analytics, booking lifecycle, staff accounts, vehicle tariffs, rates, inquiries, and reviews.</p>
             </div>
             <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
                 <a href="staff.php" class="btn btn-outline-primary rounded-pill px-3">Staff Desk</a>
+                <a href="#accounts-tariffs" class="btn btn-outline-secondary rounded-pill px-3">Accounts &amp; Tariffs</a>
                 <a href="fleet_manage.php" class="btn btn-outline-secondary rounded-pill px-3">Fleet Manager</a>
                 <a href="../fleet.php" class="btn btn-primary rounded-pill px-3">Public Fleet</a>
             </div>
@@ -490,9 +598,261 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
+        <!-- Accounts & Tariffs (Staff Accounts + Tariff Editor) -->
+        <div class="mb-4" id="accounts-tariffs">
+            <div class="mb-3">
+                <span class="text-uppercase small fw-bold" style="color: #d97706; letter-spacing: 0.08em;">Admin Workspace</span>
+                <h2 class="h4 fw-bold mb-0" style="color: #0f3b57;">Accounts &amp; tariffs</h2>
+                <div class="small text-muted">Manage staff access and keep vehicle rental rates up to date.</div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-7">
+                    <div class="admin-panel-card p-4 h-100 d-flex flex-column">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                            <div>
+                                <h3 class="h6 fw-bold mb-0" style="color: #0f3b57;">Staff accounts</h3>
+                                <div class="small text-muted">Review access and update database roles.</div>
+                            </div>
+                            <button type="button" class="btn btn-sm rounded-pill px-3 text-white fw-semibold" style="background: #0f3b57;" data-bs-toggle="modal" data-bs-target="#addStaffModal">
+                                Add account +
+                            </button>
+                        </div>
+
+                        <form method="GET" class="mb-3">
+                            <?php if ($booking_status_filter !== ''): ?>
+                                <input type="hidden" name="status" value="<?= htmlspecialchars($booking_status_filter) ?>">
+                            <?php endif; ?>
+                            <?php if ($booking_search !== ''): ?>
+                                <input type="hidden" name="q" value="<?= htmlspecialchars($booking_search) ?>">
+                            <?php endif; ?>
+                            <div class="input-group input-group-sm" style="max-width: 280px;">
+                                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                                <input type="text" name="staff_q" class="form-control" placeholder="Search by name or email" value="<?= htmlspecialchars($staff_search) ?>">
+                            </div>
+                        </form>
+
+                        <div class="table-responsive flex-grow-1">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light small text-uppercase">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th>Branch</th>
+                                        <th>Status</th>
+                                        <th style="width: 155px;">Database Role</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($staff_accounts as $sa): ?>
+                                        <?php
+                                            $sa_role = strtolower((string)($sa['role'] ?? 'staff'));
+                                            $sa_branch = str_contains(strtolower((string)($sa['email'] ?? '')), 'bia') ? 'BIA' : 'Negombo';
+                                        ?>
+                                        <tr>
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <span class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center text-secondary" style="width: 32px; height: 32px;">
+                                                        <i class="bi bi-person"></i>
+                                                    </span>
+                                                    <div>
+                                                        <div class="fw-semibold small"><?= htmlspecialchars((string)$sa['full_name']) ?></div>
+                                                        <div class="text-muted" style="font-size: 0.78rem;"><?= htmlspecialchars((string)$sa['email']) ?></div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td class="small text-secondary"><?= htmlspecialchars($sa_branch) ?></td>
+                                            <td><span class="badge bg-success-subtle text-success border rounded-pill">&bull; Active</span></td>
+                                            <td>
+                                                <form method="POST" class="mb-0">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                                                    <input type="hidden" name="action" value="update_user_role">
+                                                    <input type="hidden" name="user_id" value="<?= (int)$sa['id'] ?>">
+                                                    <select name="role" class="form-select form-select-sm" onchange="this.form.submit()">
+                                                        <?php foreach (['customer', 'staff', 'fleet_manager', 'admin'] as $r_opt): ?>
+                                                            <option value="<?= $r_opt ?>" <?= $sa_role === $r_opt ? 'selected' : '' ?>>
+                                                                <?= $r_opt === 'fleet_manager' ? 'Fleet Manager' : ucfirst($r_opt) ?>
+                                                            </option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="small text-muted pt-3 mt-auto border-top"><?= count($staff_accounts) ?> accounts</div>
+                    </div>
+                </div>
+
+                <div class="col-lg-5">
+                    <div class="admin-panel-card p-4 h-100">
+                        <h3 class="h6 fw-bold mb-0" style="color: #0f3b57;">Tariff editor</h3>
+                        <div class="small text-muted mb-3">Set daily and weekly rates for a vehicle.</div>
+
+                        <form method="POST" id="tariffEditorForm">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                            <input type="hidden" name="action" value="save_vehicle_tariff">
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Vehicle</label>
+                                <select name="vehicle_id" id="tariffVehicleSelect" class="form-select">
+                                    <?php foreach ($vehicles as $idx => $tv): ?>
+                                        <?php
+                                            $t_daily = (float)($tv['price_per_day'] ?? 0);
+                                            $t_weekly = (float)($tv['price_per_week'] ?? ($t_daily * 6));
+                                            $t_deposit = round($t_daily * ((float)($current_rates['deposit_rate_pct'] ?? 20) / 100) * 5, -2);
+                                        ?>
+                                        <option value="<?= (int)$tv['id'] ?>"
+                                                data-daily="<?= htmlspecialchars((string)round($t_daily)) ?>"
+                                                data-weekly="<?= htmlspecialchars((string)round($t_weekly)) ?>"
+                                                data-deposit="<?= htmlspecialchars((string)max(10000, $t_deposit)) ?>"
+                                                <?= $idx === 0 ? 'selected' : '' ?>>
+                                            <?= htmlspecialchars(trim(($tv['make'] ?? '') . ' ' . ($tv['model'] ?? ''))) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold">Daily rate</label>
+                                    <div class="input-group">
+                                        <input type="number" step="50" min="0" name="price_per_day" id="tariffDailyInput" class="form-control" value="6500">
+                                        <span class="input-group-text bg-white text-muted small">LKR</span>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold">Weekly rate</label>
+                                    <div class="input-group">
+                                        <input type="number" step="50" min="0" name="price_per_week" id="tariffWeeklyInput" class="form-control" value="39000">
+                                        <span class="input-group-text bg-white text-muted small">LKR</span>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold">Refundable deposit</label>
+                                    <div class="input-group">
+                                        <input type="number" step="500" min="0" name="refundable_deposit" id="tariffDepositInput" class="form-control" value="25000">
+                                        <span class="input-group-text bg-white text-muted small">LKR</span>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold">Effective from</label>
+                                    <input type="date" name="effective_from" id="tariffEffectiveInput" class="form-control" value="2027-01-05">
+                                </div>
+                            </div>
+
+                            <div class="alert alert-info border-0 small py-2 px-3 mb-4" style="background: #eef6fc; color: #0f3b57;">
+                                <i class="bi bi-info-circle me-1"></i> New rates apply to new reservations only. Confirmed bookings keep their original rates.
+                            </div>
+
+                            <div class="d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-light border px-3" id="tariffDiscardBtn">Discard</button>
+                                <button type="submit" class="btn px-4 fw-semibold text-white" style="background: #f59e0b; border-color: #f59e0b;">
+                                    Save tariff <i class="bi bi-check2 ms-1"></i>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add Staff Account Modal -->
+        <div class="modal fade" id="addStaffModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form method="POST" class="modal-content rounded-4 border-0 shadow">
+                    <div class="modal-header border-0 pb-0">
+                        <h5 class="modal-title fw-bold" style="color: #0f3b57;">Add Staff Account</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                        <input type="hidden" name="action" value="create_staff_account">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Full Name</label>
+                            <input type="text" name="full_name" class="form-control" required placeholder="e.g. Kasun Perera">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Email</label>
+                            <input type="email" name="email" class="form-control" required placeholder="kasun@swiftdrive.lk">
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Phone</label>
+                                <input type="text" name="phone" class="form-control" placeholder="+94 77 000 0000">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Branch</label>
+                                <select name="branch" class="form-select">
+                                    <option value="Negombo">Negombo</option>
+                                    <option value="BIA">BIA</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Role</label>
+                                <select name="role" class="form-select">
+                                    <option value="staff" selected>Staff</option>
+                                    <option value="fleet_manager">Fleet Manager</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Initial Password</label>
+                                <input type="password" name="password" class="form-control" value="SwiftDrive@2027">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0 pt-0">
+                        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary px-4">Create Account</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script>
+        (() => {
+            const sel = document.getElementById('tariffVehicleSelect');
+            const dInp = document.getElementById('tariffDailyInput');
+            const wInp = document.getElementById('tariffWeeklyInput');
+            const depInp = document.getElementById('tariffDepositInput');
+            const discBtn = document.getElementById('tariffDiscardBtn');
+            if (!sel || !dInp || !wInp || !depInp) return;
+
+            function syncFromSelected() {
+                const opt = sel.options[sel.selectedIndex];
+                if (!opt) return;
+                dInp.value = opt.dataset.daily || '0';
+                wInp.value = opt.dataset.weekly || '0';
+                depInp.value = opt.dataset.deposit || '25000';
+            }
+            sel.addEventListener('change', syncFromSelected);
+            if (discBtn) discBtn.addEventListener('click', syncFromSelected);
+            syncFromSelected();
+        })();
+        </script>
+
         <!-- All Bookings -->
         <div class="admin-panel-card mb-4 p-4">
-            <h2 class="h5 fw-bold mb-3" style="color: #0f3b57;">All Bookings</h2>
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                <h2 class="h5 fw-bold mb-0" style="color: #0f3b57;">All Bookings (<?= count($bookings) ?>)</h2>
+                <form method="GET" class="d-flex flex-wrap gap-2">
+                    <input type="text" name="q" class="form-control form-control-sm" style="width: 210px;" placeholder="Ref, customer, reg #..." value="<?= htmlspecialchars($booking_search) ?>">
+                    <select name="status" class="form-select form-select-sm" style="width: 140px;">
+                        <option value="">All statuses</option>
+                        <?php foreach (['pending', 'confirmed', 'active', 'completed', 'cancelled'] as $st): ?>
+                            <option value="<?= $st ?>" <?= $booking_status_filter === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-primary">Filter</button>
+                    <?php if ($booking_status_filter !== '' || $booking_search !== ''): ?>
+                        <a href="admin.php" class="btn btn-sm btn-light border">Reset</a>
+                    <?php endif; ?>
+                </form>
+            </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">

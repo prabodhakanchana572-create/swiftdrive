@@ -118,6 +118,19 @@ $fleet_categories = [
 $tomorrow = date('Y-m-d', strtotime('+1 day'));
 $default_return = date('Y-m-d', strtotime('+8 days'));
 
+// Load active DB-backed rates for quick calculator & transparency badge
+$active_rates = function_exists('swiftdrive_load_merged_rates')
+    ? swiftdrive_load_merged_rates(false)
+    : [
+        'free_km_per_day'       => defined('SWIFTDRIVE_FREE_KM_PER_DAY') ? (float)SWIFTDRIVE_FREE_KM_PER_DAY : 150.0,
+        'extra_km_rate_lkr'     => defined('SWIFTDRIVE_EXTRA_KM_RATE_LKR') ? (float)SWIFTDRIVE_EXTRA_KM_RATE_LKR : 65.0,
+        'fuel_penalty_per_pct'  => defined('SWIFTDRIVE_FUEL_PENALTY_PER_PCT_LKR') ? (float)SWIFTDRIVE_FUEL_PENALTY_PER_PCT_LKR : 350.0,
+        'grace_period_mins'     => defined('SWIFTDRIVE_GRACE_PERIOD_MINS') ? (int)SWIFTDRIVE_GRACE_PERIOD_MINS : 30,
+        'late_penalty_per_hour' => defined('SWIFTDRIVE_LATE_PENALTY_PER_HOUR_LKR') ? (float)SWIFTDRIVE_LATE_PENALTY_PER_HOUR_LKR : 1200.0,
+        'super_cdw_daily_lkr'   => defined('SWIFTDRIVE_SUPER_CDW_DAILY_LKR') ? (float)SWIFTDRIVE_SUPER_CDW_DAILY_LKR : 2500.0,
+        'deposit_rate_pct'      => defined('SWIFTDRIVE_DEPOSIT_RATE_PCT') ? (float)SWIFTDRIVE_DEPOSIT_RATE_PCT : 20.0,
+    ];
+
 require_once __DIR__ . '/includes/header.php';
 ?>
 
@@ -332,6 +345,68 @@ require_once __DIR__ . '/includes/header.php';
             </div>
         </section>
 
+        <!-- Interactive Live Rate & Penalty Estimator (Synced with Admin Rates) -->
+        <section class="py-5 border-top" id="rate-estimator">
+            <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+                    <div>
+                        <span class="badge bg-warning-subtle text-dark border px-3 py-1 rounded-pill small fw-bold mb-1">TRANSPARENT PRICING</span>
+                        <h2 class="fw-bold mb-0" style="color: #0f3b57;">Live Trip &amp; Return Fee Estimator</h2>
+                        <div class="small text-muted">
+                            Active rates: <?= (int)$active_rates['free_km_per_day'] ?> km/day free &bull;
+                            LKR <?= number_format((float)$active_rates['extra_km_rate_lkr'], 0) ?>/extra km &bull;
+                            LKR <?= number_format((float)$active_rates['late_penalty_per_hour'], 0) ?>/late hr (<?= (int)$active_rates['grace_period_mins'] ?>m grace)
+                        </div>
+                    </div>
+                    <span class="badge bg-success-subtle text-success border px-3 py-2 rounded-pill" id="ratesSyncBadge">
+                        <i class="bi bi-broadcast me-1"></i> Live Rates Synced
+                    </span>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label for="est_daily_rate" class="form-label small fw-semibold">Daily Rate (LKR)</label>
+                        <input type="number" id="est_daily_rate" class="form-control" value="9500" min="1000" step="500">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_days" class="form-label small fw-semibold">Rental Days</label>
+                        <input type="number" id="est_days" class="form-control" value="3" min="1" max="60">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_km_driven" class="form-label small fw-semibold">Total KM Driven</label>
+                        <input type="number" id="est_km_driven" class="form-control" value="500" min="0" step="10">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="est_late_hours" class="form-label small fw-semibold">Late Hours</label>
+                        <input type="number" id="est_late_hours" class="form-control" value="0" min="0" max="72">
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="est_super_cdw">
+                            <label class="form-check-label small fw-semibold" for="est_super_cdw">
+                                Super CDW (+LKR <?= number_format((float)$active_rates['super_cdw_daily_lkr'], 0) ?>/day)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-3 pt-3 border-top align-items-center">
+                    <div class="col-sm-4">
+                        <div class="small text-muted">Estimated Base + CDW</div>
+                        <div class="fs-5 fw-bold" style="color: #0f3b57;" id="est_base_out">LKR 28,500</div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="small text-muted">Estimated Extra KM &amp; Late Fees</div>
+                        <div class="fs-5 fw-bold text-danger" id="est_fees_out">LKR 3,250</div>
+                    </div>
+                    <div class="col-sm-4 text-sm-end">
+                        <div class="small text-muted">Est. Deposit (<?= (float)$active_rates['deposit_rate_pct'] ?>%)</div>
+                        <div class="fs-5 fw-bold text-primary" id="est_deposit_out">LKR 5,700</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Why Choose SwiftDrive in Negombo -->
         <section class="py-5 border-top">
             <div class="row g-4 align-items-center">
@@ -490,5 +565,9 @@ require_once __DIR__ . '/includes/header.php';
         </section>
     </div>
 </main>
+
+<script>
+window.SWIFTDRIVE_ACTIVE_RATES = <?= json_encode($active_rates, JSON_UNESCAPED_SLASHES) ?>;
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
