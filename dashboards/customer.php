@@ -307,16 +307,211 @@ $active_rates = function_exists('swiftdrive_load_merged_rates')
     ];
 
 $csrf_token = function_exists('csrf_token') ? csrf_token() : ($_SESSION['csrf_token'] ?? '');
+
+$current_bookings = [];
+$past_bookings = [];
+if (!empty($all_bookings)) {
+    foreach ($all_bookings as $ab) {
+        $st = strtolower(trim((string)($ab['booking_status'] ?? 'pending')));
+        if (in_array($st, ['pending', 'confirmed', 'active'], true)) {
+            $current_bookings[] = $ab;
+        } else {
+            $past_bookings[] = $ab;
+        }
+    }
+}
+
+$featured_booking = $current_bookings[0] ?? null;
+
+$history_filter = strtolower(trim((string)($_GET['history'] ?? 'all')));
+if (!in_array($history_filter, ['all', 'completed', 'cancelled'], true)) {
+    $history_filter = 'all';
+}
+
+$filtered_past_bookings = array_values(array_filter($past_bookings, static function (array $b) use ($history_filter): bool {
+    if ($history_filter === 'all') return true;
+    return strtolower(trim((string)($b['booking_status'] ?? 'completed'))) === $history_filter;
+}));
+
+function swiftdrive_build_booking_meta(array $b, array $user_reviews_by_booking): array {
+    $bid = (int)$b['id'];
+    $vid = (int)$b['vehicle_id'];
+    $days = swiftdrive_compute_booking_days(
+        (string)($b['pickup_date'] ?? date('Y-m-d')),
+        (string)($b['return_date'] ?? date('Y-m-d')),
+        (int)($b['total_days'] ?? 1)
+    );
+    $status_lc = strtolower(trim((string)($b['booking_status'] ?? 'pending')));
+    $status_lbl = ucfirst($status_lc);
+    $actual_return_str = trim((string)($b['actual_return_at'] ?? ''));
+    $show_penalties = $status_lc === 'completed' && $actual_return_str !== '' && $actual_return_str !== '0000-00-00 00:00:00';
+
+    $extra_km = $show_penalties ? max(0, (int)($b['extra_km'] ?? 0)) : 0;
+    $mileage_chg = $show_penalties ? max(0.0, (float)($b['mileage_charge_lkr'] ?? 0)) : 0.0;
+    $is_ev_booking = strtolower(trim((string)($b['category'] ?? ''))) === 'ev'
+        || (bool)preg_match('/\b(ev|electric|tesla|leaf|ioniq|taycan)\b/i', (string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? ''));
+    $fuel_chg = $show_penalties && !$is_ev_booking ? max(0.0, (float)($b['fuel_charge_lkr'] ?? 0)) : 0.0;
+    $late_pen = $show_penalties ? swiftdrive_booking_late_penalty($b) : 0.0;
+    $cond_info = $show_penalties ? swiftdrive_parse_condition_penalty($b) : ['label' => 'Clean / Normal Wear', 'amount_lkr' => 0.0];
+    $cond_pen = (float)$cond_info['amount_lkr'];
+    $cond_label = (string)$cond_info['label'];
+    $total_cost = max(0.0, (float)($b['total_amount'] ?? 0));
+    $penalties_total = $show_penalties ? ($mileage_chg + $fuel_chg + $late_pen + $cond_pen) : 0.0;
+    $raw_base = (isset($b['base_amount']) && $b['base_amount'] !== null && $b['base_amount'] !== '')
+        ? max(0.0, (float)$b['base_amount'])
+        : max(0.0, $total_cost - $penalties_total);
+    if (!$show_penalties) {
+        $base_trip_rate = $total_cost;
+    } elseif ($total_cost > 0 && $raw_base + $penalties_total > $total_cost + 0.01) {
+        $base_trip_rate = max(0.0, $total_cost - $penalties_total);
+    } else {
+        $base_trip_rate = $raw_base;
+    }
+
+    $img_src = swiftdrive_resolve_image_src((string)($b['image_url'] ?? ''), ['make' => $b['make'] ?? '', 'model' => $b['model'] ?? ''], '../');
+    $can_cancel = $status_lc === 'pending';
+    $can_rate = $status_lc === 'completed';
+    $my_rev = ($status_lc === 'completed') ? ($user_reviews_by_booking[$bid] ?? null) : null;
+
+    $voucher_payload = [
+        'ref' => (string)($b['booking_ref'] ?? ''),
+        'vehicle' => trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')),
+        'reg' => (string)($b['registration_number'] ?? ''),
+        'branch' => (string)($b['pickup_branch'] ?? 'Negombo City Branch'),
+        'pickup_date' => (string)($b['pickup_date'] ?? ''),
+        'return_date' => (string)($b['return_date'] ?? ''),
+        'days' => $days,
+        'status' => $status_lbl,
+        'show_penalties' => $show_penalties,
+        'extra_km' => $extra_km,
+        'mileage_lkr' => $mileage_chg,
+        'is_ev' => $is_ev_booking,
+        'fuel_lkr' => $fuel_chg,
+        'late_lkr' => $late_pen,
+        'condition_label' => $cond_label,
+        'condition_lkr' => $cond_pen,
+        'total_lkr' => $total_cost,
+        'notes' => $show_penalties ? (string)($b['condition_notes'] ?? '') : '',
+    ];
+    $review_payload = [
+        'booking_id' => $bid,
+        'vehicle_id' => $vid,
+        'vehicle' => trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')),
+        'ref' => (string)($b['booking_ref'] ?? ''),
+        'rating' => (int)($my_rev['rating'] ?? 5),
+        'title' => (string)($my_rev['title'] ?? ''),
+        'comment' => (string)($my_rev['comment'] ?? ''),
+    ];
+    $detail_payload = [
+        'id' => $bid,
+        'ref' => (string)($b['booking_ref'] ?? ''),
+        'category' => (string)($b['category'] ?? 'Fleet'),
+        'status_lc' => $status_lc,
+        'status_lbl' => $status_lbl,
+        'vehicle' => trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')),
+        'reg' => (string)($b['registration_number'] ?? ''),
+        'image' => $img_src,
+        'branch' => (string)($b['pickup_branch'] ?? 'Negombo City Branch'),
+        'pickup_date' => (string)($b['pickup_date'] ?? ''),
+        'return_date' => (string)($b['return_date'] ?? ''),
+        'days' => $days,
+        'show_penalties' => $show_penalties,
+        'extra_km' => $extra_km,
+        'mileage_lkr' => $mileage_chg,
+        'is_ev' => $is_ev_booking,
+        'fuel_lkr' => $fuel_chg,
+        'late_lkr' => $late_pen,
+        'condition_label' => $cond_label,
+        'condition_lkr' => $cond_pen,
+        'base_trip_rate' => $base_trip_rate,
+        'penalties_total' => $penalties_total,
+        'total_lkr' => $total_cost,
+        'can_rate' => $can_rate,
+        'has_review' => (bool)$my_rev,
+        'review_rating' => (int)($my_rev['rating'] ?? 0),
+        'review_title' => (string)($my_rev['title'] ?? ''),
+        'review_comment' => (string)($my_rev['comment'] ?? ''),
+        'voucher' => $voucher_payload,
+        'review' => $review_payload,
+    ];
+
+    return compact(
+        'bid', 'vid', 'days', 'status_lc', 'status_lbl', 'show_penalties',
+        'extra_km', 'mileage_chg', 'is_ev_booking', 'fuel_chg', 'late_pen',
+        'cond_label', 'cond_pen', 'total_cost', 'penalties_total', 'base_trip_rate',
+        'img_src', 'can_cancel', 'can_rate', 'my_rev', 'voucher_payload',
+        'review_payload', 'detail_payload'
+    );
+}
+
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <style>
-.booking-card {
-    border: 1px solid #e2e8f0;
-    border-radius: 18px;
-    background: #ffffff;
-    box-shadow: 0 6px 20px rgba(15, 59, 87, 0.05);
+.customer-workspace-wrap { max-width: 1120px; }
+.workspace-eyebrow {
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #ea580c;
+    text-transform: uppercase;
 }
+.current-rental-hero {
+    border-radius: 22px;
+    background: linear-gradient(125deg, #0b2d48 0%, #0f3d5e 62%, #134b72 100%);
+    color: #ffffff;
+    box-shadow: 0 18px 38px -12px rgba(11, 45, 72, 0.32);
+    overflow: hidden;
+}
+.current-rental-img {
+    width: 100%;
+    max-width: 310px;
+    height: 176px;
+    object-fit: cover;
+    border-radius: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.18);
+    background: #ffffff;
+}
+.tracker-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+.tracker-step-line {
+    height: 4px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    margin-bottom: 8px;
+}
+.tracker-step-line.is-done { background: #0f3b57; }
+.tracker-step-line.is-active { background: #f59e0b; }
+.history-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+    background: #ffffff;
+    box-shadow: 0 8px 24px rgba(15, 59, 87, 0.05);
+}
+.history-table th {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #64748b;
+    font-weight: 700;
+    border-bottom-width: 1px;
+    padding: 12px 14px;
+    white-space: nowrap;
+}
+.history-table td {
+    padding: 14px;
+    vertical-align: middle;
+    border-color: #f1f5f9;
+}
+.history-row {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+.history-row:hover { background-color: #f8fafc; }
+.history-row.is-selected { background-color: #eff6ff; }
 .penalty-box {
     background: #f8fafc;
     border: 1px solid #e2e8f0;
@@ -337,11 +532,7 @@ require_once __DIR__ . '/../includes/header.php';
     padding: 18px;
     background: #ffffff;
 }
-.star-rating-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
+.star-rating-row { display: inline-flex; align-items: center; gap: 8px; }
 .star-rating-row .star-btn {
     background: transparent;
     border: 0;
@@ -353,12 +544,11 @@ require_once __DIR__ . '/../includes/header.php';
     transition: transform 0.12s ease, color 0.12s ease;
 }
 .star-rating-row .star-btn:hover,
-.star-rating-row .star-btn.is-active {
-    color: #f59e0b;
-    transform: scale(1.08);
+.star-rating-row .star-btn.is-active { color: #f59e0b; transform: scale(1.08); }
+#reviewModal, #voucherModal, #historyDetailModal { z-index: 2050; }
+@media (max-width: 767px) {
+    .tracker-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-#reviewModal { z-index: 2050; }
-#voucherModal { z-index: 2050; }
 @media print {
     body * { visibility: hidden; }
     #voucherModal, #voucherModal * { visibility: visible; }
@@ -368,26 +558,16 @@ require_once __DIR__ . '/../includes/header.php';
 </style>
 
 <main class="main-content py-4">
-    <div class="container">
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-3 border-bottom">
+    <div class="container customer-workspace-wrap">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2">
             <div>
-                <span class="badge bg-primary-subtle text-primary border px-3 py-1 rounded-pill small fw-bold mb-1">CUSTOMER PORTAL</span>
-                <h1 class="fw-bold mb-1" style="color: #0f3b57;">My Bookings &amp; Settlement Vouchers</h1>
-                <p class="text-secondary mb-0">View trip summaries, automatic late return penalties, condition charges, vouchers, and vehicle reviews.</p>
+                <div class="workspace-eyebrow mb-1">&bull; CUSTOMER WORKSPACE</div>
+                <h1 class="fw-bold mb-1" style="color: #0f3b57; font-size: 2.15rem;">My rentals</h1>
+                <p class="text-secondary mb-0">Track your current reservation and click any past rental row to inspect its full settlement card.</p>
             </div>
-            <a href="../fleet.php" class="btn btn-primary rounded-pill px-4 mt-3 mt-md-0">
-                <i class="bi bi-car-front me-1"></i> Book Another Vehicle
+            <a href="../fleet.php" class="btn btn-dark rounded-3 px-4 py-2 fw-semibold mt-3 mt-md-0" style="background:#0c2d48;border-color:#0c2d48;">
+                Browse fleet &rarr;
             </a>
-        </div>
-
-        <!-- Status Filter Pills -->
-        <div class="d-flex flex-wrap gap-2 mb-4">
-            <?php foreach (['all' => 'All', 'pending' => 'Pending', 'confirmed' => 'Confirmed', 'active' => 'Active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $k => $lbl): ?>
-                <a href="customer.php?status=<?= urlencode($k) ?>"
-                   class="btn btn-sm rounded-pill px-3 <?= $status_filter === $k ? 'btn-primary' : 'btn-outline-secondary' ?>">
-                    <?= $lbl ?> <span class="badge bg-light text-dark ms-1"><?= (int)($status_counts[$k] ?? 0) ?></span>
-                </a>
-            <?php endforeach; ?>
         </div>
 
         <?php if ($flash_msg !== ''): ?>
@@ -396,189 +576,259 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         <?php endif; ?>
 
-        <?php if (empty($bookings)): ?>
-            <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
-                <h4 class="fw-bold text-secondary mb-2">No bookings found for this filter</h4>
-                <p class="text-muted mb-3">Try another status tab or reserve a vehicle from our fleet.</p>
-                <a href="../fleet.php" class="btn btn-primary rounded-pill px-4 mx-auto">Browse Fleet</a>
-            </div>
-        <?php else: ?>
-            <div class="row g-4">
-                <?php foreach ($bookings as $b): ?>
-                    <?php
-                        $bid = (int)$b['id'];
-                        $vid = (int)$b['vehicle_id'];
-                        $days = swiftdrive_compute_booking_days(
-                            (string)($b['pickup_date'] ?? date('Y-m-d')),
-                            (string)($b['return_date'] ?? date('Y-m-d')),
-                            (int)($b['total_days'] ?? 1)
-                        );
-                        $status_lc = strtolower(trim((string)($b['booking_status'] ?? 'pending')));
-                        $status_lbl = ucfirst($status_lc);
-                        $actual_return_str = trim((string)($b['actual_return_at'] ?? ''));
-                        $show_penalties = $status_lc === 'completed' && $actual_return_str !== '' && $actual_return_str !== '0000-00-00 00:00:00';
-
-                        $extra_km = $show_penalties ? max(0, (int)($b['extra_km'] ?? 0)) : 0;
-                        $mileage_chg = $show_penalties ? max(0.0, (float)($b['mileage_charge_lkr'] ?? 0)) : 0.0;
-                        $is_ev_booking = strtolower(trim((string)($b['category'] ?? ''))) === 'ev'
-                            || (bool)preg_match('/\b(ev|electric|tesla|leaf|ioniq|taycan)\b/i', (string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? ''));
-                        $fuel_chg = $show_penalties && !$is_ev_booking ? max(0.0, (float)($b['fuel_charge_lkr'] ?? 0)) : 0.0;
-                        $late_pen = $show_penalties ? swiftdrive_booking_late_penalty($b) : 0.0;
-                        $cond_info = $show_penalties ? swiftdrive_parse_condition_penalty($b) : ['label' => 'Clean / Normal Wear', 'amount_lkr' => 0.0];
-                        $cond_pen = (float)$cond_info['amount_lkr'];
-                        $cond_label = (string)$cond_info['label'];
-                        $total_cost = max(0.0, (float)($b['total_amount'] ?? 0));
-                        $penalties_total = $show_penalties ? ($mileage_chg + $fuel_chg + $late_pen + $cond_pen) : 0.0;
-                        $raw_base = (isset($b['base_amount']) && $b['base_amount'] !== null && $b['base_amount'] !== '')
-                            ? max(0.0, (float)$b['base_amount'])
-                            : max(0.0, $total_cost - $penalties_total);
-                        if (!$show_penalties) {
-                            $base_trip_rate = $total_cost;
-                        } elseif ($total_cost > 0 && $raw_base + $penalties_total > $total_cost + 0.01) {
-                            $base_trip_rate = max(0.0, $total_cost - $penalties_total);
-                        } else {
-                            $base_trip_rate = $raw_base;
-                        }
-
-                        $img_src = swiftdrive_resolve_image_src((string)($b['image_url'] ?? ''), ['make' => $b['make'] ?? '', 'model' => $b['model'] ?? ''], '../');
-                        $can_cancel = $status_lc === 'pending';
-                        $can_rate = $status_lc === 'completed';
-                        $my_rev = ($status_lc === 'completed') ? ($user_reviews_by_booking[$bid] ?? null) : null;
-                        $badge_class = match ($status_lc) {
-                            'completed' => 'bg-success-subtle text-success border-success-subtle',
-                            'active' => 'bg-primary-subtle text-primary border-primary-subtle',
-                            'confirmed' => 'bg-warning-subtle text-dark border-warning-subtle',
-                            'cancelled' => 'bg-danger-subtle text-danger border-danger-subtle',
-                            default => 'bg-light text-dark border',
-                        };
-                        $voucher_payload = [
-                            'ref' => (string)($b['booking_ref'] ?? ''),
-                            'vehicle' => trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')),
-                            'reg' => (string)($b['registration_number'] ?? ''),
-                            'branch' => (string)($b['pickup_branch'] ?? 'Negombo City Branch'),
-                            'pickup_date' => (string)($b['pickup_date'] ?? ''),
-                            'return_date' => (string)($b['return_date'] ?? ''),
-                            'days' => $days,
-                            'status' => $status_lbl,
-                            'show_penalties' => $show_penalties,
-                            'extra_km' => $extra_km,
-                            'mileage_lkr' => $mileage_chg,
-                            'is_ev' => $is_ev_booking,
-                            'fuel_lkr' => $fuel_chg,
-                            'late_lkr' => $late_pen,
-                            'condition_label' => $cond_label,
-                            'condition_lkr' => $cond_pen,
-                            'total_lkr' => $total_cost,
-                            'notes' => $show_penalties ? (string)($b['condition_notes'] ?? '') : '',
-                        ];
-                        $review_payload = [
-                            'booking_id' => $bid,
-                            'vehicle_id' => $vid,
-                            'vehicle' => trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')),
-                            'ref' => (string)($b['booking_ref'] ?? ''),
-                            'rating' => (int)($my_rev['rating'] ?? 5),
-                            'title' => (string)($my_rev['title'] ?? ''),
-                            'comment' => (string)($my_rev['comment'] ?? ''),
-                        ];
-                    ?>
-                    <div class="col-lg-6">
-                        <div class="booking-card p-4 h-100 d-flex flex-column">
-                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                                <div class="d-flex gap-2 align-items-center">
-                                    <span class="badge bg-light text-dark border"><?= htmlspecialchars((string)($b['category'] ?? 'Fleet')) ?></span>
-                                    <span class="badge border <?= $badge_class ?>"><?= htmlspecialchars($status_lbl) ?></span>
-                                </div>
-                                <div class="fw-bold text-primary font-monospace">Ref: <?= htmlspecialchars((string)($b['booking_ref'] ?? '')) ?></div>
+        <!-- Current / Latest Active Booking Hero (1st image only) -->
+        <?php if ($featured_booking): ?>
+            <?php
+                $fm = swiftdrive_build_booking_meta($featured_booking, $user_reviews_by_booking);
+                $f_st = $fm['status_lc'];
+                $step_requested = 'is-done';
+                $step_confirmed = in_array($f_st, ['confirmed', 'active'], true) ? 'is-done' : 'is-active';
+                $step_pickup    = ($f_st === 'active') ? 'is-active' : '';
+                $step_return    = '';
+            ?>
+            <section class="current-rental-hero mb-4">
+                <div class="p-4 p-lg-5">
+                    <div class="row g-4 align-items-center">
+                        <div class="col-lg-8">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                                <span class="badge rounded-pill bg-success-subtle text-success px-3 py-1 fw-semibold">
+                                    &bull; <?= htmlspecialchars($fm['status_lbl']) ?>
+                                </span>
+                                <span class="font-monospace small text-white-50">
+                                    <?= htmlspecialchars((string)($featured_booking['booking_ref'] ?? '')) ?>
+                                </span>
+                                <?php if (count($current_bookings) > 1): ?>
+                                    <span class="badge rounded-pill bg-white bg-opacity-10 text-white border border-white border-opacity-25">
+                                        +<?= count($current_bookings) - 1 ?> more active/pending
+                                    </span>
+                                <?php endif; ?>
                             </div>
 
-                            <div class="d-flex gap-3 align-items-center mb-3">
-                                <img src="<?= htmlspecialchars($img_src) ?>"
-                                     alt="<?= htmlspecialchars((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')) ?>"
-                                     style="width: 120px; height: 78px; object-fit: cover;"
-                                     class="rounded-3 border bg-light flex-shrink-0"
-                                     onerror="this.onerror=null;this.src='../assets/images/fleet/suzuki-alto.jpeg';">
-                                <div>
-                                    <h5 class="fw-bold mb-1" style="color: #0f3b57;"><?= htmlspecialchars((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? '')) ?></h5>
-                                    <div class="small text-secondary"><i class="bi bi-geo-alt me-1"></i><?= htmlspecialchars((string)($b['pickup_branch'] ?? 'Negombo City Branch')) ?></div>
-                                    <div class="small text-muted"><?= htmlspecialchars((string)($b['pickup_date'] ?? '')) ?> &rarr; <?= htmlspecialchars((string)($b['return_date'] ?? '')) ?> (<?= $days ?> Days)</div>
-                                </div>
+                            <h2 class="fw-bold mb-2" style="font-size: 2rem;">
+                                <?= htmlspecialchars((string)($featured_booking['make'] ?? '') . ' ' . (string)($featured_booking['model'] ?? '')) ?>
+                            </h2>
+                            <div class="d-flex flex-wrap gap-3 small text-white-50 mb-4">
+                                <span><i class="bi bi-calendar3 me-1"></i><?= htmlspecialchars((string)($featured_booking['pickup_date'] ?? '')) ?> &rarr; <?= htmlspecialchars((string)($featured_booking['return_date'] ?? '')) ?> (<?= $fm['days'] ?>d)</span>
+                                <span><i class="bi bi-geo-alt me-1"></i><?= htmlspecialchars((string)($featured_booking['pickup_branch'] ?? 'Negombo City Branch')) ?></span>
+                                <span><strong class="text-white">LKR <?= number_format($fm['total_cost'], 0) ?></strong></span>
                             </div>
 
-                            <?php if ($show_penalties): ?>
-                                <div class="penalty-box mb-3">
-                                    <div class="d-flex justify-content-between mb-1">
-                                        <span>Extra KM: <strong><?= number_format($extra_km) ?> km</strong> (LKR <?= number_format($mileage_chg, 0) ?>)</span>
-                                        <?php if (!$is_ev_booking): ?>
-                                            <span>Fuel Charge: <strong>LKR <?= number_format($fuel_chg, 0) ?></strong></span>
-                                        <?php else: ?>
-                                            <span class="badge bg-success-subtle text-success border">EV — No Fuel Charge</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="d-flex justify-content-between mb-1">
-                                        <span>Late Penalty <span class="badge bg-white text-secondary border">Auto</span>: <strong class="<?= $late_pen > 0 ? 'text-danger' : '' ?>">LKR <?= number_format($late_pen, 0) ?></strong></span>
-                                        <span>Condition Penalty: <strong class="<?= $cond_pen > 0 ? 'text-danger' : '' ?>">LKR <?= number_format($cond_pen, 0) ?></strong></span>
-                                    </div>
-                                    <div class="small text-muted">Condition: <?= htmlspecialchars($cond_label) ?></div>
-                                </div>
-                            <?php endif; ?>
-
-                            <?php if ($status_lc === 'completed' && $my_rev): ?>
-                                <div class="review-chip mb-3">
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <strong class="text-dark">Your Vehicle Review</strong>
-                                        <span class="text-warning fw-bold"><?= (int)$my_rev['rating'] ?>&#9733; / 5</span>
-                                    </div>
-                                    <?php if (!empty($my_rev['title'])): ?>
-                                        <div class="fw-semibold small mt-1"><?= htmlspecialchars((string)$my_rev['title']) ?></div>
-                                    <?php endif; ?>
-                                    <div class="text-secondary mt-1"><?= htmlspecialchars((string)$my_rev['comment']) ?></div>
-                                </div>
-                            <?php endif; ?>
-
-                            <div class="mt-auto pt-3 border-top d-flex flex-wrap justify-content-between align-items-end gap-2">
-                                <div>
-                                    <div class="small text-muted">
-                                        Base Trip Rate: <strong class="text-dark">LKR <?= number_format($base_trip_rate, 0) ?></strong>
-                                        <?php if ($show_penalties && $penalties_total > 0): ?>
-                                            <span class="text-danger ms-1">(+LKR <?= number_format($penalties_total, 0) ?> fees)</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="small text-muted">Total Cost</div>
-                                    <div class="fs-4 fw-bold" style="color: #0f3b57;">LKR <?= number_format($total_cost, 0) ?></div>
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    <?php if ($can_cancel): ?>
-                                        <form method="POST" action="customer.php" class="d-inline mb-0" onsubmit="return confirm('Cancel this pending booking?');">
-                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
-                                            <input type="hidden" name="action" value="cancel_booking">
-                                            <input type="hidden" name="booking_id" value="<?= $bid ?>">
-                                            <button type="submit" class="btn btn-outline-danger rounded-pill px-3">
-                                                <i class="bi bi-x-circle me-1"></i> Cancel Booking
-                                            </button>
-                                        </form>
-                                    <?php endif; ?>
-                                    <?php if ($can_rate): ?>
-                                        <button type="button"
-                                                class="btn btn-outline-warning text-dark rounded-pill px-3 btn-open-review"
-                                                onclick="window.__swiftdriveOpenReview && window.__swiftdriveOpenReview(this)"
-                                                data-review='<?= htmlspecialchars(json_encode($review_payload, JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
-                                            <i class="bi bi-star-fill text-warning me-1"></i> <?= $my_rev ? 'Edit Rate' : 'Rate' ?>
+                            <div class="d-flex flex-wrap gap-2">
+                                <?php if ($fm['can_cancel']): ?>
+                                    <form method="POST" action="customer.php" class="d-inline mb-0" onsubmit="return confirm('Cancel this pending booking?');">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token) ?>">
+                                        <input type="hidden" name="action" value="cancel_booking">
+                                        <input type="hidden" name="booking_id" value="<?= $fm['bid'] ?>">
+                                        <button type="submit" class="btn btn-outline-light btn-sm rounded-pill px-3">
+                                            <i class="bi bi-x-circle me-1"></i> Cancel Booking
                                         </button>
-                                    <?php endif; ?>
-                                    <button type="button"
-                                            class="btn btn-outline-secondary rounded-pill px-3 btn-open-voucher"
-                                            data-voucher='<?= htmlspecialchars(json_encode($voucher_payload, JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
-                                        <i class="bi bi-download me-1"></i> Voucher
-                                    </button>
-                                </div>
+                                    </form>
+                                <?php endif; ?>
+                                <button type="button"
+                                        class="btn btn-light btn-sm rounded-pill px-3 fw-semibold btn-open-voucher"
+                                        data-voucher='<?= htmlspecialchars(json_encode($fm['voucher_payload'], JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
+                                    <i class="bi bi-download me-1"></i> Voucher
+                                </button>
                             </div>
                         </div>
+
+                        <div class="col-lg-4 text-lg-end">
+                            <img src="<?= htmlspecialchars($fm['img_src']) ?>"
+                                 alt="<?= htmlspecialchars((string)($featured_booking['make'] ?? '') . ' ' . (string)($featured_booking['model'] ?? '')) ?>"
+                                 class="current-rental-img"
+                                 onerror="this.onerror=null;this.src='../assets/images/fleet/suzuki-alto.jpeg';">
+                        </div>
                     </div>
-                <?php endforeach; ?>
-            </div>
+                </div>
+
+                <div class="bg-white text-dark px-4 px-lg-5 py-4 border-top">
+                    <div class="d-flex justify-content-between align-items-center mb-3 small">
+                        <strong class="text-dark">Booking tracker</strong>
+                        <span class="text-muted">Pickup: <?= htmlspecialchars((string)($featured_booking['pickup_date'] ?? '')) ?></span>
+                    </div>
+                    <div class="tracker-bar">
+                        <div>
+                            <div class="tracker-step-line <?= $step_requested ?>"></div>
+                            <div class="small fw-bold text-dark">&#10003; Requested</div>
+                            <div class="small text-muted">Booking received</div>
+                        </div>
+                        <div>
+                            <div class="tracker-step-line <?= $step_confirmed ?>"></div>
+                            <div class="small fw-bold text-dark">&bull; Confirmed</div>
+                            <div class="small text-muted"><?= $f_st === 'pending' ? 'Awaiting depot' : 'Ready for handover' ?></div>
+                        </div>
+                        <div>
+                            <div class="tracker-step-line <?= $step_pickup ?>"></div>
+                            <div class="small fw-bold text-dark">&bull; Pickup</div>
+                            <div class="small text-muted"><?= htmlspecialchars((string)($featured_booking['pickup_branch'] ?? 'Negombo')) ?></div>
+                        </div>
+                        <div>
+                            <div class="tracker-step-line <?= $step_return ?>"></div>
+                            <div class="small fw-bold text-dark">&bull; Return</div>
+                            <div class="small text-muted"><?= htmlspecialchars((string)($featured_booking['return_date'] ?? '')) ?></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        <?php else: ?>
+            <section class="history-card p-4 mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                <div>
+                    <h4 class="fw-bold mb-1" style="color: #0f3b57;">No active or pending reservation</h4>
+                    <p class="text-secondary mb-0">Start a new trip from the fleet or inspect your past rentals below.</p>
+                </div>
+                <a href="../fleet.php" class="btn btn-primary rounded-pill px-4">Reserve a Vehicle</a>
+            </section>
         <?php endif; ?>
 
-        <div class="mt-5">
+        <!-- Past Rentals Table (Clickable rows open full detail card/modal) -->
+        <section class="history-card p-4 p-lg-5 mb-5">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div>
+                    <h3 class="fw-bold mb-1" style="color: #0f3b57;">Past rentals</h3>
+                    <p class="text-secondary small mb-0">Your completed and cancelled reservations. Click a row to view full breakdown, rating, and voucher.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <?php foreach (['all' => 'All', 'completed' => 'Completed', 'cancelled' => 'Cancelled'] as $hk => $hl): ?>
+                        <a href="customer.php?history=<?= urlencode($hk) ?>"
+                           class="btn btn-sm rounded-pill px-3 <?= $history_filter === $hk ? 'btn-primary' : 'btn-outline-secondary' ?>">
+                            <?= $hl ?>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <?php if (empty($filtered_past_bookings)): ?>
+                <div class="text-center py-4 text-muted">No past bookings in this view.</div>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table history-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Booking</th>
+                                <th>Vehicle</th>
+                                <th>Rental dates</th>
+                                <th>Branch</th>
+                                <th class="text-end">Total</th>
+                                <th>Status</th>
+                                <th class="text-end">Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($filtered_past_bookings as $pb): ?>
+                                <?php
+                                    $pm = swiftdrive_build_booking_meta($pb, $user_reviews_by_booking);
+                                    $is_cancelled = ($pm['status_lc'] === 'cancelled');
+                                    $branch_short = str_contains((string)($pb['pickup_branch'] ?? ''), 'BIA') ? 'BIA' : 'Negombo';
+                                ?>
+                                <tr class="history-row"
+                                    tabindex="0"
+                                    role="button"
+                                    data-detail='<?= htmlspecialchars(json_encode($pm['detail_payload'], JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
+                                    <td class="font-monospace fw-semibold text-dark">
+                                        <?= htmlspecialchars((string)($pb['booking_ref'] ?? '')) ?>
+                                    </td>
+                                    <td class="fw-semibold" style="color: #0f3b57;">
+                                        <?= htmlspecialchars((string)($pb['make'] ?? '') . ' ' . (string)($pb['model'] ?? '')) ?>
+                                    </td>
+                                    <td class="text-secondary small">
+                                        <?= htmlspecialchars((string)($pb['pickup_date'] ?? '')) ?> &rarr; <?= htmlspecialchars((string)($pb['return_date'] ?? '')) ?>
+                                    </td>
+                                    <td class="text-secondary small">
+                                        <?= htmlspecialchars($branch_short) ?>
+                                    </td>
+                                    <td class="text-end fw-bold text-dark">
+                                        <?= $is_cancelled ? '&mdash;' : ('LKR ' . number_format($pm['total_cost'], 0)) ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($is_cancelled): ?>
+                                            <span class="badge rounded-pill bg-secondary-subtle text-secondary border">Cancelled</span>
+                                        <?php else: ?>
+                                            <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">Completed</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="text-end">
+                                        <a href="#history-detail"
+                                           class="link-primary fw-semibold small text-decoration-none js-open-history-card"
+                                           data-detail='<?= htmlspecialchars(json_encode($pm['detail_payload'], JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
+                                            View card &rarr;
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
+
+        <!-- Inline Full History Card Section (updates when clicking a row or View card ->) -->
+        <section class="history-card p-4 p-lg-5 mb-5 d-none" id="history-detail">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-light text-dark border" id="ic_category">Fleet</span>
+                    <span class="badge border" id="ic_status_badge">Completed</span>
+                    <span class="font-monospace small text-primary fw-bold ms-1" id="ic_ref">Ref: -</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" id="ic_close_btn">
+                    Hide card
+                </button>
+            </div>
+
+            <div class="row g-4 align-items-center mb-3">
+                <div class="col-md-8 d-flex gap-3 align-items-center">
+                    <img id="ic_img" src="../assets/images/fleet/suzuki-alto.jpeg" alt="Vehicle"
+                         style="width: 148px; height: 94px; object-fit: cover;"
+                         class="rounded-3 border bg-light flex-shrink-0"
+                         onerror="this.onerror=null;this.src='../assets/images/fleet/suzuki-alto.jpeg';">
+                    <div>
+                        <h4 class="fw-bold mb-1" style="color: #0f3b57;" id="ic_vehicle">-</h4>
+                        <div class="small text-secondary" id="ic_branch">-</div>
+                        <div class="small text-muted" id="ic_dates">-</div>
+                    </div>
+                </div>
+                <div class="col-md-4 text-md-end">
+                    <div class="small text-muted">
+                        Base Trip Rate: <strong class="text-dark" id="ic_base_rate">LKR 0</strong>
+                        <span class="text-danger ms-1 d-none" id="ic_fees_note"></span>
+                    </div>
+                    <div class="small text-muted">Total Cost</div>
+                    <div class="fs-3 fw-bold" style="color: #0f3b57;" id="ic_total">LKR 0</div>
+                </div>
+            </div>
+
+            <div class="penalty-box mb-3" id="ic_penalties_box">
+                <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+                    <span>Extra KM: <strong id="ic_extra_km">0 km</strong> (<span id="ic_mileage">LKR 0</span>)</span>
+                    <span id="ic_fuel_wrap">Fuel Charge: <strong id="ic_fuel">LKR 0</strong></span>
+                </div>
+                <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+                    <span>Late Penalty <span class="badge bg-white text-secondary border">Auto</span>: <strong id="ic_late">LKR 0</strong></span>
+                    <span>Condition Penalty: <strong id="ic_condition">LKR 0</strong></span>
+                </div>
+                <div class="small text-muted" id="ic_cond_label">Condition: Clean / Normal Wear</div>
+            </div>
+
+            <div class="review-chip mb-3 d-none" id="ic_review_box">
+                <div class="d-flex justify-content-between align-items-center">
+                    <strong class="text-dark">Your Vehicle Review</strong>
+                    <span class="text-warning fw-bold" id="ic_review_stars">5&#9733; / 5</span>
+                </div>
+                <div class="fw-semibold small mt-1 d-none" id="ic_review_title"></div>
+                <div class="text-secondary mt-1" id="ic_review_comment"></div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-end gap-2 pt-2 border-top">
+                <button type="button" class="btn btn-outline-warning text-dark rounded-pill px-3 d-none" id="ic_rate_btn">
+                    <i class="bi bi-star-fill text-warning me-1"></i> <span id="ic_rate_label">Rate</span>
+                </button>
+                <button type="button" class="btn btn-outline-secondary rounded-pill px-3" id="ic_voucher_btn">
+                    <i class="bi bi-download me-1"></i> Voucher
+                </button>
+            </div>
+        </section>
+
+        <!-- Estimator Section -->
+        <div class="mt-4">
             <!-- Interactive Live Rate & Penalty Estimator (Synced with Admin Rates) -->
         <section class="py-5 border-top" id="rate-estimator">
             <div class="card border-0 shadow-sm rounded-4 p-4 p-lg-5 bg-white">
@@ -643,6 +893,75 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 </main>
+
+<!-- Clicked Past Booking Full Detail Card Modal -->
+<div class="modal fade" id="historyDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header">
+                <div>
+                    <span class="badge bg-light text-dark border me-1" id="hd_category">Fleet</span>
+                    <span class="badge border" id="hd_status_badge">Completed</span>
+                    <div class="font-monospace small text-primary fw-bold mt-1" id="hd_ref">Ref: -</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="d-flex gap-3 align-items-center mb-3">
+                    <img id="hd_img" src="../assets/images/fleet/suzuki-alto.jpeg" alt="Vehicle"
+                         style="width: 132px; height: 84px; object-fit: cover;"
+                         class="rounded-3 border bg-light flex-shrink-0"
+                         onerror="this.onerror=null;this.src='../assets/images/fleet/suzuki-alto.jpeg';">
+                    <div>
+                        <h4 class="fw-bold mb-1" style="color: #0f3b57;" id="hd_vehicle">-</h4>
+                        <div class="small text-secondary" id="hd_branch">-</div>
+                        <div class="small text-muted" id="hd_dates">-</div>
+                    </div>
+                </div>
+
+                <div class="penalty-box mb-3" id="hd_penalties_box">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Extra KM: <strong id="hd_extra_km">0 km</strong> (<span id="hd_mileage">LKR 0</span>)</span>
+                        <span id="hd_fuel_wrap">Fuel Charge: <strong id="hd_fuel">LKR 0</strong></span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>Late Penalty <span class="badge bg-white text-secondary border">Auto</span>: <strong id="hd_late">LKR 0</strong></span>
+                        <span>Condition Penalty: <strong id="hd_condition">LKR 0</strong></span>
+                    </div>
+                    <div class="small text-muted" id="hd_cond_label">Condition: Clean / Normal Wear</div>
+                </div>
+
+                <div class="review-chip mb-3 d-none" id="hd_review_box">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong class="text-dark">Your Vehicle Review</strong>
+                        <span class="text-warning fw-bold" id="hd_review_stars">5&#9733; / 5</span>
+                    </div>
+                    <div class="fw-semibold small mt-1 d-none" id="hd_review_title"></div>
+                    <div class="text-secondary mt-1" id="hd_review_comment"></div>
+                </div>
+
+                <div class="pt-3 border-top d-flex flex-wrap justify-content-between align-items-end gap-3">
+                    <div>
+                        <div class="small text-muted">
+                            Base Trip Rate: <strong class="text-dark" id="hd_base_rate">LKR 0</strong>
+                            <span class="text-danger ms-1 d-none" id="hd_fees_note"></span>
+                        </div>
+                        <div class="small text-muted">Total Cost</div>
+                        <div class="fs-3 fw-bold" style="color: #0f3b57;" id="hd_total">LKR 0</div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-outline-warning text-dark rounded-pill px-3 d-none" id="hd_rate_btn">
+                            <i class="bi bi-star-fill text-warning me-1"></i> <span id="hd_rate_label">Rate</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-3" id="hd_voucher_btn">
+                            <i class="bi bi-download me-1"></i> Voucher
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- Rate Vehicle Modal (1 to 5 Stars) -->
 <div class="modal fade" id="reviewModal" tabindex="-1" aria-hidden="true">
@@ -760,15 +1079,6 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="small text-muted" id="v_notes"></div>
                 </div>
             </div>
-            <div class="modal-footer no-print">
-                <button type="button" class="btn btn-light border rounded-pill px-3" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary rounded-pill px-4" onclick="window.print()">
-                    <i class="bi bi-printer me-1"></i> Print / Save PDF
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
 
 <script>
 (() => {
@@ -874,6 +1184,231 @@ require_once __DIR__ . '/../includes/header.php';
 })();
 </script>
 
+<script>
+(() => {
+    const fmt = (v) => 'LKR ' + Math.round(Number(v) || 0).toLocaleString('en-US');
+    const detailEl = document.getElementById('historyDetailModal');
+    const detailModal = (detailEl && window.bootstrap) ? new bootstrap.Modal(detailEl) : null;
+    let currentDetail = null;
+
+    function populateInlineCard(d) {
+        const sec = document.getElementById('history-detail');
+        if (!sec || !d) return;
+        sec.classList.remove('d-none');
+
+        document.getElementById('ic_category').textContent = d.category || 'Fleet';
+        const badge = document.getElementById('ic_status_badge');
+        badge.textContent = d.status_lbl || 'Completed';
+        badge.className = 'badge border ' + (d.status_lc === 'cancelled'
+            ? 'bg-secondary-subtle text-secondary'
+            : 'bg-success-subtle text-success border-success-subtle');
+        document.getElementById('ic_ref').textContent = 'Ref: ' + (d.ref || '-');
+        document.getElementById('ic_img').src = d.image || '../assets/images/fleet/suzuki-alto.jpeg';
+        document.getElementById('ic_vehicle').textContent = d.vehicle || '-';
+        document.getElementById('ic_branch').innerHTML = '<i class="bi bi-geo-alt me-1"></i>' + (d.branch || 'Negombo City Branch');
+        document.getElementById('ic_dates').textContent = (d.pickup_date || '') + ' -> ' + (d.return_date || '') + ' (' + (d.days || 1) + ' Days)';
+
+        const penBox = document.getElementById('ic_penalties_box');
+        penBox.classList.toggle('d-none', !d.show_penalties);
+        if (d.show_penalties) {
+            document.getElementById('ic_extra_km').textContent = Number(d.extra_km || 0).toLocaleString('en-US') + ' km';
+            document.getElementById('ic_mileage').textContent = fmt(d.mileage_lkr);
+            const fuelWrap = document.getElementById('ic_fuel_wrap');
+            if (d.is_ev) {
+                fuelWrap.innerHTML = '<span class="badge bg-success-subtle text-success border">EV — No Fuel Charge</span>';
+            } else {
+                fuelWrap.innerHTML = 'Fuel Charge: <strong>' + fmt(d.fuel_lkr) + '</strong>';
+            }
+            const lateEl = document.getElementById('ic_late');
+            lateEl.textContent = fmt(d.late_lkr);
+            lateEl.className = Number(d.late_lkr || 0) > 0 ? 'text-danger' : '';
+            const condEl = document.getElementById('ic_condition');
+            condEl.textContent = fmt(d.condition_lkr);
+            condEl.className = Number(d.condition_lkr || 0) > 0 ? 'text-danger' : '';
+            document.getElementById('ic_cond_label').textContent = 'Condition: ' + (d.condition_label || 'Clean / Normal Wear');
+        }
+
+        const revBox = document.getElementById('ic_review_box');
+        if (d.has_review) {
+            revBox.classList.remove('d-none');
+            document.getElementById('ic_review_stars').innerHTML = (d.review_rating || 5) + '&#9733; / 5';
+            const titleEl = document.getElementById('ic_review_title');
+            if (d.review_title) {
+                titleEl.textContent = d.review_title;
+                titleEl.classList.remove('d-none');
+            } else {
+                titleEl.classList.add('d-none');
+            }
+            document.getElementById('ic_review_comment').textContent = d.review_comment || '';
+        } else {
+            revBox.classList.add('d-none');
+        }
+
+        document.getElementById('ic_base_rate').textContent = fmt(d.base_trip_rate);
+        const feesNote = document.getElementById('ic_fees_note');
+        if (d.show_penalties && Number(d.penalties_total || 0) > 0) {
+            feesNote.textContent = '(+' + fmt(d.penalties_total) + ' fees)';
+            feesNote.classList.remove('d-none');
+        } else {
+            feesNote.classList.add('d-none');
+        }
+        document.getElementById('ic_total').textContent = fmt(d.total_lkr);
+
+        const rateBtn = document.getElementById('ic_rate_btn');
+        rateBtn.classList.toggle('d-none', !d.can_rate);
+        document.getElementById('ic_rate_label').textContent = d.has_review ? 'Edit Rate' : 'Rate';
+    }
+
+    function openDetailFromData(d, row = null, openModal = true) {
+        if (!d) return;
+        currentDetail = d;
+        if (row) {
+            document.querySelectorAll('.history-row').forEach((r) => r.classList.toggle('is-selected', r === row));
+        }
+        populateInlineCard(d);
+
+        document.querySelectorAll('.history-row').forEach((r) => r.classList.toggle('is-selected', r === row));
+
+        document.getElementById('hd_category').textContent = d.category || 'Fleet';
+        const badge = document.getElementById('hd_status_badge');
+        badge.textContent = d.status_lbl || 'Completed';
+        badge.className = 'badge border ' + (d.status_lc === 'cancelled'
+            ? 'bg-secondary-subtle text-secondary'
+            : 'bg-success-subtle text-success border-success-subtle');
+
+        document.getElementById('hd_ref').textContent = 'Ref: ' + (d.ref || '-');
+        document.getElementById('hd_img').src = d.image || '../assets/images/fleet/suzuki-alto.jpeg';
+        document.getElementById('hd_vehicle').textContent = d.vehicle || '-';
+        document.getElementById('hd_branch').innerHTML = '<i class="bi bi-geo-alt me-1"></i>' + (d.branch || 'Negombo City Branch');
+        document.getElementById('hd_dates').textContent = (d.pickup_date || '') + ' -> ' + (d.return_date || '') + ' (' + (d.days || 1) + ' Days)';
+
+        const penBox = document.getElementById('hd_penalties_box');
+        penBox.classList.toggle('d-none', !d.show_penalties);
+        if (d.show_penalties) {
+            document.getElementById('hd_extra_km').textContent = Number(d.extra_km || 0).toLocaleString('en-US') + ' km';
+            document.getElementById('hd_mileage').textContent = fmt(d.mileage_lkr);
+            const fuelWrap = document.getElementById('hd_fuel_wrap');
+            if (d.is_ev) {
+                fuelWrap.innerHTML = '<span class="badge bg-success-subtle text-success border">EV — No Fuel Charge</span>';
+            } else {
+                fuelWrap.innerHTML = 'Fuel Charge: <strong>' + fmt(d.fuel_lkr) + '</strong>';
+            }
+            const lateEl = document.getElementById('hd_late');
+            lateEl.textContent = fmt(d.late_lkr);
+            lateEl.className = Number(d.late_lkr || 0) > 0 ? 'text-danger' : '';
+            const condEl = document.getElementById('hd_condition');
+            condEl.textContent = fmt(d.condition_lkr);
+            condEl.className = Number(d.condition_lkr || 0) > 0 ? 'text-danger' : '';
+            document.getElementById('hd_cond_label').textContent = 'Condition: ' + (d.condition_label || 'Clean / Normal Wear');
+        }
+
+        const revBox = document.getElementById('hd_review_box');
+        if (d.has_review) {
+            revBox.classList.remove('d-none');
+            document.getElementById('hd_review_stars').innerHTML = (d.review_rating || 5) + '&#9733; / 5';
+            const titleEl = document.getElementById('hd_review_title');
+            if (d.review_title) {
+                titleEl.textContent = d.review_title;
+                titleEl.classList.remove('d-none');
+            } else {
+                titleEl.classList.add('d-none');
+            }
+            document.getElementById('hd_review_comment').textContent = d.review_comment || '';
+        } else {
+            revBox.classList.add('d-none');
+        }
+
+        document.getElementById('hd_base_rate').textContent = fmt(d.base_trip_rate);
+        const feesNote = document.getElementById('hd_fees_note');
+        if (d.show_penalties && Number(d.penalties_total || 0) > 0) {
+            feesNote.textContent = '(+' + fmt(d.penalties_total) + ' fees)';
+            feesNote.classList.remove('d-none');
+        } else {
+            feesNote.classList.add('d-none');
+        }
+        document.getElementById('hd_total').textContent = fmt(d.total_lkr);
+
+        const rateBtn = document.getElementById('hd_rate_btn');
+        rateBtn.classList.toggle('d-none', !d.can_rate);
+        document.getElementById('hd_rate_label').textContent = d.has_review ? 'Edit Rate' : 'Rate';
+
+        if (openModal && detailModal) detailModal.show();
+    }
+
+    document.querySelectorAll('.history-row').forEach((row) => {
+        row.addEventListener('click', (e) => {
+            if (e.target.closest('.js-open-history-card')) return;
+            let d = null;
+            try { d = JSON.parse(row.dataset.detail || 'null'); } catch (_) {}
+            openDetailFromData(d, row, true);
+        });
+        row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                let d = null;
+                try { d = JSON.parse(row.dataset.detail || 'null'); } catch (_) {}
+                openDetailFromData(d, row, true);
+            }
+        });
+    });
+
+    document.querySelectorAll('.js-open-history-card').forEach((link) => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const row = link.closest('.history-row');
+            let d = null;
+            try { d = JSON.parse(link.dataset.detail || 'null'); } catch (_) {}
+            openDetailFromData(d, row, false);
+            document.getElementById('history-detail')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+    });
+
+    document.getElementById('ic_close_btn')?.addEventListener('click', () => {
+        document.getElementById('history-detail')?.classList.add('d-none');
+    });
+
+    document.getElementById('ic_rate_btn')?.addEventListener('click', () => {
+        if (!currentDetail || !window.__swiftdriveOpenReview) return;
+        const proxy = document.createElement('button');
+        proxy.type = 'button';
+        proxy.dataset.review = JSON.stringify(currentDetail.review || {});
+        window.__swiftdriveOpenReview(proxy);
+    });
+
+    document.getElementById('ic_voucher_btn')?.addEventListener('click', () => {
+        if (!currentDetail) return;
+        const proxy = document.createElement('button');
+        proxy.type = 'button';
+        proxy.className = 'btn-open-voucher';
+        proxy.dataset.voucher = JSON.stringify(currentDetail.voucher || {});
+        document.body.appendChild(proxy);
+        proxy.click();
+        proxy.remove();
+    });
+
+    document.getElementById('hd_rate_btn')?.addEventListener('click', () => {
+        if (!currentDetail || !window.__swiftdriveOpenReview) return;
+        if (detailModal) detailModal.hide();
+        const proxy = document.createElement('button');
+        proxy.type = 'button';
+        proxy.dataset.review = JSON.stringify(currentDetail.review || {});
+        window.__swiftdriveOpenReview(proxy);
+    });
+
+    document.getElementById('hd_voucher_btn')?.addEventListener('click', () => {
+        if (!currentDetail) return;
+        if (detailModal) detailModal.hide();
+        const proxy = document.createElement('button');
+        proxy.type = 'button';
+        proxy.className = 'btn-open-voucher';
+        proxy.dataset.voucher = JSON.stringify(currentDetail.voucher || {});
+        document.body.appendChild(proxy);
+        proxy.click();
+        proxy.remove();
+    });
+})();
+</script>
 
 <script>
 window.SWIFTDRIVE_ACTIVE_RATES = <?= json_encode($active_rates, JSON_UNESCAPED_SLASHES) ?>;
@@ -923,5 +1458,4 @@ window.SWIFTDRIVE_ACTIVE_RATES = <?= json_encode($active_rates, JSON_UNESCAPED_S
     calc();
 })();
 </script>
-
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
