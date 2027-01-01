@@ -29,6 +29,46 @@ function swiftdrive_detect_vehicle_cols(): array {
     return $cols;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'restore_fuel_log') {
+    if (verify_csrf_token($_POST['csrf_token'] ?? null) && has_db_connection()) {
+        $log_id = (int)($_POST['fuel_log_id'] ?? 0);
+        $log_row = db_fetch_one("SELECT id, booking_id, vehicle_id, restored_at FROM fuel_logs WHERE id = ?", "i", [$log_id]);
+        if ($log_row && empty($log_row['restored_at'])) {
+            $vid_target = (int)$log_row['vehicle_id'];
+            db_execute("UPDATE fuel_logs SET restored_at = NOW(), log_type = 'return_check', fuel_pct = 100 WHERE id = ?", "i", [$log_id]);
+            $v_row = db_fetch_one("SELECT * FROM vehicles WHERE id = ?", "i", [$vid_target]);
+            if ($v_row) {
+                $has_ua = (bool)db_fetch_one("SHOW COLUMNS FROM vehicles LIKE 'units_available'");
+                $has_au = (bool)db_fetch_one("SHOW COLUMNS FROM vehicles LIKE 'available_units'");
+                $has_av = (bool)db_fetch_one("SHOW COLUMNS FROM vehicles LIKE 'available'");
+                $has_tu = (bool)db_fetch_one("SHOW COLUMNS FROM vehicles LIKE 'total_units'");
+                $cur_u = $has_ua ? (int)($v_row['units_available'] ?? 0) : ($has_au ? (int)($v_row['available_units'] ?? 0) : 0);
+                $max_u = $has_tu ? (int)($v_row['total_units'] ?? 0) : 0;
+                $next_u = $cur_u + 1;
+                if ($max_u > 0 && $next_u > $max_u) {
+                    $next_u = $max_u;
+                }
+                $sets = []; $types = ''; $params = [];
+                if ($has_ua) { $sets[] = 'units_available = ?'; $types .= 'i'; $params[] = $next_u; }
+                if ($has_au) { $sets[] = 'available_units = ?'; $types .= 'i'; $params[] = $next_u; }
+                if ($has_av) { $sets[] = 'available = 1'; }
+                if (!empty($sets)) {
+                    $types .= 'i'; $params[] = $vid_target;
+                    db_execute("UPDATE vehicles SET " . implode(', ', $sets) . " WHERE id = ?", $types, $params);
+                }
+                $v_label = trim((string)($v_row['make'] ?? '') . ' ' . (string)($v_row['model'] ?? ''));
+                set_flash('success', "Restored {$v_label} to fleet inventory ({$next_u} unit(s) available). Row removed from Fleet Manager queue; Admin panel updated to Restored.");
+            } else {
+                set_flash('success', "Vehicle restored to fleet. Row removed from Fleet Manager queue; Admin panel updated to Restored.");
+            }
+        } else {
+            set_flash('error', "Fuel log #{$log_id} was already restored.");
+        }
+    }
+    header('Location: fleet_manage.php');
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax']) && $_POST['ajax'] === '1') {
     header('Content-Type: application/json; charset=utf-8');
 
@@ -245,6 +285,24 @@ if (has_db_connection()) {
     }
 }
 
+$fuel_logs = [];
+if (has_db_connection()) {
+    $has_fl = (bool)db_fetch_one("SHOW TABLES LIKE 'fuel_logs'");
+    if ($has_fl) {
+        $has_rest = (bool)db_fetch_one("SHOW COLUMNS FROM fuel_logs LIKE 'restored_at'");
+        $where_sql = $has_rest ? "WHERE fl.restored_at IS NULL" : "";
+        $fuel_logs = db_fetch_all("
+            SELECT fl.id, fl.vehicle_id, fl.log_type, fl.liters, fl.station_or_note, fl.created_at,
+                   v.make, v.model, v.registration_number
+            FROM fuel_logs fl
+            JOIN vehicles v ON fl.vehicle_id = v.id
+            {$where_sql}
+            ORDER BY fl.id DESC
+            LIMIT 25
+        ") ?: [];
+    }
+}
+
 $csrf_token = function_exists('csrf_token') ? csrf_token() : ($_SESSION['csrf_token'] ?? '');
 
 require_once __DIR__ . '/../includes/header.php';
@@ -328,7 +386,6 @@ require_once __DIR__ . '/../includes/header.php';
                     <thead class="table-light">
                         <tr>
                             <th>Vehicle</th>
-                            <th>Reg #</th>
                             <th>Category</th>
                             <th>Daily / Weekly Rate</th>
                             <th class="text-center">Units</th>
@@ -399,7 +456,6 @@ require_once __DIR__ . '/../includes/header.php';
                                         </div>
                                     </div>
                                 </td>
-                                <td class="font-monospace small fw-semibold text-secondary"><?= htmlspecialchars((string)($v['registration_number'] ?? '-')) ?></td>
                                 <td><span class="badge bg-light text-dark border text-uppercase"><?= htmlspecialchars((string)($v['category'] ?? 'Fleet')) ?></span></td>
                                 <td>
                                     <div class="fw-bold text-dark">LKR <?= number_format($daily, 0) ?>/day</div>
@@ -450,6 +506,57 @@ require_once __DIR__ . '/../includes/header.php';
                 </table>
             </div>
         </div>
+        <div class="fleet-mgr-card mt-4 p-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <h4 class="fw-bold mb-0" style="color: #0f3b57;">Pending Vehicle Restore Queue</h4>
+                    <div class="small text-muted">Fleet Manager view (no receipt costs). Restoring a vehicle returns it to service and automatically removes the row here; Admin panel records it as <strong>Restored</strong>.</div>
+                </div>
+                <span class="badge bg-light text-dark border px-3 py-2 rounded-pill">Pending: <?= count($fuel_logs) ?></span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Vehicle Model</th>
+                            <th>Reg #</th>
+                            <th>Liters</th>
+                            <th>Depot Note</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($fuel_logs)): ?>
+                            <tr><td colspan="5" class="text-center text-muted py-3">No vehicles waiting for restore.</td></tr>
+                        <?php else: ?>
+                            <?php foreach ($fuel_logs as $fl): ?>
+                                <tr>
+                                    <td class="fw-semibold"><?= htmlspecialchars($fl['make'] . ' ' . $fl['model']) ?></td>
+                                    <td class="font-monospace small"><?= htmlspecialchars($fl['registration_number']) ?></td>
+                                    <td><?= $fl['liters'] !== null ? number_format((float)$fl['liters'], 1) . ' L' : '&mdash;' ?></td>
+                                    <?php
+                                        $raw_note = (string)($fl['station_or_note'] ?? '');
+                                        $clean_note = preg_replace('/\s*\(Reg:\s*[^\|\)]+(?:\s*\|\s*([^\)]+))?\)/i', ' ($1)', $raw_note);
+                                        $clean_note = preg_replace('/\s*\(\s*\)/', '', (string)$clean_note);
+                                        $clean_note = trim((string)$clean_note);
+                                    ?>
+                                    <td class="small text-muted"><?= htmlspecialchars($clean_note) ?></td>
+                                    <td class="text-end">
+                                        <form method="POST" action="fleet_manage.php" class="d-inline">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="restore_fuel_log">
+                                            <input type="hidden" name="fuel_log_id" value="<?= (int)$fl['id'] ?>">
+                                            <button type="submit" class="btn btn-sm btn-success rounded-pill px-3">Restore Vehicle</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <div class="d-flex justify-content-end mt-4">
             <a href="../fleet.php" class="btn btn-outline-primary rounded-pill px-3"><i class="bi bi-car-front me-1"></i> View Public Fleet</a>
         </div>

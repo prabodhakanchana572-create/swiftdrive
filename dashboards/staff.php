@@ -239,6 +239,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$booking_row) {
             set_flash('error', "Booking #$b_id not found.");
+        } elseif (strtolower((string)($booking_row['booking_status'] ?? '')) !== 'completed') {
+            set_flash('error', "Only completed bookings can be selected for return inspection & settlement (Booking #{$b_id} is " . strtoupper((string)$booking_row['booking_status']) . ").");
         } else {
             $old_status = (string)($booking_row['booking_status'] ?? '');
             $computed_days = swiftdrive_compute_booking_days(
@@ -246,9 +248,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (string)($booking_row['return_date'] ?? date('Y-m-d')),
                 (int)($booking_row['total_days'] ?? 1)
             );
-            $scheduled_return = swiftdrive_parse_local_datetime(
+            $scheduled_return = swiftdrive_scheduled_return_datetime(
                 (string)($booking_row['return_date'] ?? ''),
-                (string)($booking_row['return_date'] ?? date('Y-m-d'))
+                (string)($booking_row['return_time'] ?? '')
             );
             $settlement = swiftdrive_calculate_return_settlement([
                 'pickup_odometer' => $pickup_odo,
@@ -331,9 +333,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         db_execute("UPDATE bookings SET " . implode(", ", $sets) . " WHERE id = ?", $types, $params);
 
-            if ($stage === 'return') {
-                swiftdrive_adjust_vehicle_units((int)$booking_row['vehicle_id'], $old_status, 'completed');
-            }
+            // Auto-update of fleet availability/units on penalty/invoice save is intentionally disabled.
+            // Fleet Manager / Admin controls vehicle release manually.
 
             if ($upload_res['ok']) {
                 $uid = (int)(current_user()['id'] ?? 0);
@@ -342,6 +343,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES (?, ?, ?, ?, ?, ?)",
                     "iisssi",
                     [$b_id, (int)$booking_row['vehicle_id'], $stage, $upload_res['path'], $notes, $uid]
+                );
+            }
+
+            // Optional depot refuel receipt (ops expense only; NOT added to customer extra charges)
+            $refuel_liters = max(0.0, (float)($_POST['refuel_liters'] ?? 0));
+            $refuel_cost   = max(0.0, (float)($_POST['refuel_cost_lkr'] ?? 0));
+            $refuel_note   = trim((string)($_POST['refuel_note'] ?? ''));
+            if (($refuel_liters > 0 || $refuel_cost > 0 || $refuel_note !== '') && has_db_connection()) {
+                db_execute("
+                    CREATE TABLE IF NOT EXISTS fuel_logs (
+                        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                        booking_id INT UNSIGNED NULL,
+                        vehicle_id INT UNSIGNED NOT NULL,
+                        logged_by INT UNSIGNED NULL,
+                        log_type ENUM('pickup_check','return_check','depot_refuel') NOT NULL DEFAULT 'depot_refuel',
+                        fuel_pct TINYINT UNSIGNED NULL,
+                        liters DECIMAL(8,2) NULL,
+                        cost_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                        station_or_note VARCHAR(255) NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        KEY idx_fuel_vehicle (vehicle_id),
+                        KEY idx_fuel_booking (booking_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                ");
+                $uid_log = (int)(current_user()['id'] ?? 0);
+            $fuel_booking_id = (int)($_POST['booking_id'] ?? 0);
+                $restore_100 = !empty($_POST['restore_fuel_100']);
+                $log_type_val = $restore_100 ? 'return_check' : 'depot_refuel';
+                $fuel_pct_val = $restore_100 ? 100 : $fuel_return;
+                $note_val = ($refuel_note ?: 'Depot Refuel') . ($restore_100 ? ' [Restored to 100%]' : '');
+                db_execute(
+                    "INSERT INTO fuel_logs (booking_id, vehicle_id, logged_by, log_type, fuel_pct, liters, cost_lkr, station_or_note)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "iiisidds",
+                    [$b_id, (int)$booking_row['vehicle_id'], $uid_log ?: null, $log_type_val, $fuel_pct_val, $refuel_liters ?: null, $refuel_cost, $note_val]
                 );
             }
 
@@ -362,6 +398,95 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . number_format($extra_total, 2) . "." . $invoice_note
             );
         }
+    } elseif ($action === 'record_depot_refuel') {
+        $v_id = (int)($_POST['vehicle_id'] ?? 0);
+        $manual_model = trim((string)($_POST['vehicle_model'] ?? ''));
+        $manual_reg   = strtoupper(trim((string)($_POST['vehicle_reg_no'] ?? '')));
+        $active_booking_redirect_id = (int)($_POST['active_booking_id'] ?? 0);
+        $refuel_liters = max(0.0, (float)($_POST['refuel_liters'] ?? 0));
+        $refuel_cost   = max(0.0, (float)($_POST['refuel_cost_lkr'] ?? 0));
+        $refuel_note   = trim((string)($_POST['refuel_note'] ?? ''));
+        $restore_100   = !empty($_POST['restore_fuel_100']);
+
+        $veh_row = null;
+        if (has_db_connection()) {
+            if ($manual_model !== '') {
+                $veh_row = db_fetch_one(
+                    "SELECT id, make, model, registration_number FROM vehicles WHERE TRIM(CONCAT(make, ' ', model)) = ? LIMIT 1",
+                    "s",
+                    [$manual_model]
+                );
+            }
+            if (!$veh_row && $v_id > 0) {
+                $veh_row = db_fetch_one("SELECT id, make, model, registration_number FROM vehicles WHERE id = ?", "i", [$v_id]);
+            }
+            if (!$veh_row && $manual_reg !== '') {
+                $veh_row = db_fetch_one("SELECT id, make, model, registration_number FROM vehicles WHERE UPPER(registration_number) = ? LIMIT 1", "s", [$manual_reg]);
+            }
+        }
+
+        if (!$veh_row && $manual_reg === '') {
+            set_flash('error', "Please select a vehicle model and enter a vehicle registration number.");
+        } else {
+            if (!$veh_row) {
+                $fallback_v = has_db_connection() ? db_fetch_one("SELECT id FROM vehicles ORDER BY id ASC LIMIT 1") : null;
+                $v_id = (int)($fallback_v['id'] ?? 1);
+                $veh_row = [
+                    'id' => $v_id,
+                    'make' => $manual_model !== '' ? $manual_model : 'Fleet Vehicle',
+                    'model' => '',
+                    'registration_number' => $manual_reg,
+                ];
+            } else {
+                $v_id = (int)$veh_row['id'];
+                if ($manual_reg !== '') {
+                    $veh_row['registration_number'] = $manual_reg;
+                }
+            }
+            db_execute("
+                CREATE TABLE IF NOT EXISTS fuel_logs (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    booking_id INT UNSIGNED NULL,
+                    vehicle_id INT UNSIGNED NOT NULL,
+                    logged_by INT UNSIGNED NULL,
+                    log_type ENUM('pickup_check','return_check','depot_refuel') NOT NULL DEFAULT 'depot_refuel',
+                    fuel_pct TINYINT UNSIGNED NULL,
+                    liters DECIMAL(8,2) NULL,
+                    cost_lkr DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+                    station_or_note VARCHAR(255) NULL,
+                    restored_at TIMESTAMP NULL DEFAULT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    KEY idx_fuel_vehicle (vehicle_id),
+                    KEY idx_fuel_booking (booking_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+            $has_restored_col = db_fetch_one("SHOW COLUMNS FROM fuel_logs LIKE 'restored_at'");
+            if (!$has_restored_col) {
+                db_execute("ALTER TABLE fuel_logs ADD COLUMN restored_at TIMESTAMP NULL DEFAULT NULL");
+            }
+            $uid_log = (int)(current_user()['id'] ?? 0);
+            $log_type_val = $restore_100 ? 'return_check' : 'depot_refuel';
+            $fuel_pct_val = $restore_100 ? 100 : null;
+                        $fuel_grade = trim((string)($_POST['fuel_grade'] ?? ''));
+            $bay_note   = trim((string)($_POST['bay_note'] ?? ''));
+            $extra_bits = array_filter([$fuel_grade, $bay_note]);
+            $reg_tag = $manual_reg !== '' ? ('Reg: ' . $manual_reg) : '';
+            $extra_bits = array_filter([$reg_tag, $fuel_grade, $bay_note]);
+            $note_val = ($refuel_note ?: 'Depot Refuel') . (!empty($extra_bits) ? ' (' . implode(' | ', $extra_bits) . ')' : '');
+            $restore_100 = false;
+            db_execute(
+                "INSERT INTO fuel_logs (booking_id, vehicle_id, logged_by, log_type, fuel_pct, liters, cost_lkr, station_or_note, restored_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "iiisiddss",
+                [$fuel_booking_id > 0 ? $fuel_booking_id : null, $v_id, $uid_log ?: null, $log_type_val, $fuel_pct_val, $refuel_liters ?: null, $refuel_cost, $note_val, $restore_100 ? date('Y-m-d H:i:s') : null]
+            );
+            set_flash(
+                'success',
+                "Saved ops fuel refill for " . $veh_row['make'] . " " . $veh_row['model'] . " (" . $veh_row['registration_number'] . "): "
+                . number_format($refuel_liters, 1) . " L, LKR " . number_format($refuel_cost, 0)
+                . ($restore_100 ? " — fuel baseline set to 100%." : ".")
+            );
+        }
     } elseif (isset($_POST['action_booking_id'])) {
         $b_id = (int)$_POST['action_booking_id'];
         $keep_bid = (int)($_POST['active_booking_id'] ?? 0);
@@ -373,7 +498,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $prev = db_fetch_one("SELECT booking_status, vehicle_id FROM bookings WHERE id = ?", "i", [$b_id]);
             if ($prev) {
                 db_execute("UPDATE bookings SET booking_status = ? WHERE id = ?", "si", [$new_status, $b_id]);
-                swiftdrive_adjust_vehicle_units((int)$prev['vehicle_id'], (string)$prev['booking_status'], $new_status);
+                if (strtolower($new_status) !== 'completed') {
+                    swiftdrive_adjust_vehicle_units((int)$prev['vehicle_id'], (string)$prev['booking_status'], $new_status);
+                }
             }
         }
         set_flash('success', "Booking #$b_id status changed to " . strtoupper($new_status));
@@ -384,6 +511,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $all_bookings = [];
+$all_vehicles = [];
 $staff_inquiries = [];
 $staff_new_inquiries = 0;
 
@@ -396,6 +524,14 @@ if (has_db_connection()) {
         JOIN vehicles v ON b.vehicle_id = v.id
         ORDER BY b.id DESC, b.created_at DESC
     ");
+
+    $all_vehicles = db_fetch_all("
+        SELECT id, make, model, registration_number, COALESCE(category, 'Fleet') AS category,
+               COALESCE(units_available, available_units, total_units, 0) AS units_avail,
+               COALESCE(total_units, units_available, available_units, 0) AS total_units
+        FROM vehicles
+        ORDER BY make ASC, model ASC, registration_number ASC
+    ") ?: [];
 
     if (swiftdrive_staff_has_table('inquiries')) {
         $staff_inquiries = db_fetch_all("SELECT * FROM inquiries ORDER BY id DESC LIMIT 12") ?: [];
@@ -660,12 +796,17 @@ require_once __DIR__ . '/../includes/header.php';
                             <div class="col-sm-6 col-md-4">
                                 <label class="form-label small fw-semibold">Booking ID</label>
                                 <select name="booking_id" id="insp_booking_id" class="form-select">
-                                    <?php if (!empty($all_bookings)): ?>
-                                        <?php foreach ($all_bookings as $b): ?>
+                                    <?php
+                                        $completed_bookings = array_values(array_filter($all_bookings, static function ($row) {
+                                            return strtolower((string)($row['booking_status'] ?? '')) === 'completed';
+                                        }));
+                                    ?>
+                                    <?php if (!empty($completed_bookings)): ?>
+                                        <?php foreach ($completed_bookings as $b): ?>
                                             <?php
-                                            $sched_attr = swiftdrive_parse_local_datetime(
+                                            $sched_attr = swiftdrive_scheduled_return_datetime(
                                                 (string)($b['return_date'] ?? ''),
-                                                (string)($b['return_date'] ?? date('Y-m-d'))
+                                                (string)($b['return_time'] ?? '')
                                             );
                                             ?>
                                             <option value="<?= (int)$b['id'] ?>"
@@ -683,6 +824,8 @@ require_once __DIR__ . '/../includes/header.php';
                                                     data-fuel-return="<?= (int)($b['fuel_level_return'] ?? 100) ?>"
                                                     data-actual-return="<?= !empty($b['actual_return_at']) ? htmlspecialchars(date('Y-m-d\TH:i', strtotime((string)$b['actual_return_at']))) : date('Y-m-d\TH:i') ?>"
                                                     data-damage-fee="<?= (float)($b['damage_penalty_lkr'] ?? 0) ?>"
+                                                    data-vehicle-model="<?= htmlspecialchars(trim((string)($b['make'] ?? '') . ' ' . (string)($b['model'] ?? ''))) ?>"
+                                                    data-reg-no="<?= htmlspecialchars((string)($b['registration_number'] ?? '')) ?>"
                                                     data-email="<?= htmlspecialchars((string)($b['customer_email'] ?? '')) ?>"
                                                     data-phone="<?= htmlspecialchars((string)($b['customer_phone'] ?? '')) ?>"
                                                     <?= (int)$b['id'] === (int)$active_booking['id'] ? 'selected' : '' ?>>
@@ -690,7 +833,7 @@ require_once __DIR__ . '/../includes/header.php';
                                             </option>
                                         <?php endforeach; ?>
                                     <?php else: ?>
-                                        <option value="0">No bookings</option>
+                                        <option value="0">No completed bookings</option>
                                     <?php endif; ?>
                                 </select>
                             </div>
@@ -704,6 +847,16 @@ require_once __DIR__ . '/../includes/header.php';
                             <div class="col-md-4">
                                 <label class="form-label small fw-semibold">Actual Return Time</label>
                                 <input type="datetime-local" name="actual_return_at" id="insp_actual_return" class="form-control" required value="<?= date('Y-m-d\TH:i') ?>">
+                            </div>
+                            <div class="col-sm-6 col-md-6">
+                                <label class="form-label small fw-semibold">Vehicle Model</label>
+                                <input type="text" id="insp_vehicle_model" class="form-control bg-light" readonly
+                                       value="<?= htmlspecialchars(trim((string)($active_booking['make'] ?? '') . ' ' . (string)($active_booking['model'] ?? ''))) ?>">
+                            </div>
+                            <div class="col-sm-6 col-md-6">
+                                <label class="form-label small fw-semibold">Reg #</label>
+                                <input type="text" id="insp_vehicle_reg" class="form-control bg-light font-monospace" readonly
+                                       value="<?= htmlspecialchars((string)($active_booking['registration_number'] ?? '')) ?>">
                             </div>
                             <div class="col-sm-6 col-md-3">
                                 <label class="form-label small fw-semibold">Pickup Odometer (km)</label>
@@ -749,6 +902,7 @@ require_once __DIR__ . '/../includes/header.php';
                             </div>
                         </div>
 
+                        <hr class="my-4">
                         <div class="inspection-section-title"><i class="bi bi-receipt"></i> 3. Customer Invoice Delivery Type</div>
                         <div class="p-3 rounded-3 bg-light border mb-3">
                             <div class="btn-group invoice-pill-group w-100 flex-wrap" role="group" aria-label="Invoice delivery type">
@@ -784,43 +938,151 @@ require_once __DIR__ . '/../includes/header.php';
                         <div class="penalty-summary-card">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <h5 class="fw-bold mb-0" style="color: #0f3b57;">Penalty Breakdown</h5>
-                                <span class="badge bg-primary-subtle text-primary border" id="calc_days_badge">1d</span>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="calc_days_badge">1d</span>
                             </div>
 
                             <div class="penalty-row">
                                 <span class="text-secondary">Extra Mileage</span>
-                                <strong id="calc_mileage_lkr">LKR 0</strong>
+                                <strong id="calc_mileage_charge">LKR 0</strong>
                             </div>
                             <div class="penalty-row">
                                 <span class="text-secondary">Fuel Shortage</span>
-                                <strong id="calc_fuel_lkr">LKR 0</strong>
+                                <strong id="calc_fuel_charge">LKR 0</strong>
                             </div>
                             <div class="penalty-row">
-                                <span class="text-secondary">Late Return Penalty <span class="badge bg-light text-secondary border ms-1">Auto</span></span>
-                                <strong id="calc_late_lkr">LKR 0</strong>
+                                <span class="text-secondary">Late Return Penalty <span class="badge bg-light text-muted border ms-1">Auto</span></span>
+                                <strong id="calc_late_charge">LKR 0</strong>
                             </div>
                             <div class="penalty-row">
                                 <span class="text-secondary">Condition Penalty</span>
-                                <strong id="calc_condition_lkr">LKR 0</strong>
+                                <strong id="calc_condition_charge">LKR 0</strong>
                             </div>
 
                             <div class="mt-3 pt-2 border-top">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <span class="fw-semibold text-dark">Total Extra Charges</span>
-                                    <span class="fs-5 fw-bold text-danger" id="calc_extra_total">LKR 0</span>
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span class="fw-bold text-dark">Total Extra Charges</span>
+                                    <strong class="text-danger fs-5" id="calc_total_extra">LKR 0</strong>
                                 </div>
-                                <div class="d-flex justify-content-between align-items-center small text-muted">
+                                <div class="d-flex justify-content-between align-items-center small text-muted mt-1">
                                     <span>Estimated Revised Total</span>
-                                    <strong id="calc_revised_total">LKR 0</strong>
+                                    <strong class="text-dark" id="calc_revised_total">LKR 0</strong>
                                 </div>
                             </div>
 
                             <div class="alert alert-info border-0 rounded-3 mt-3 mb-0 py-2 px-3 small">
-                                <i class="bi bi-send-check me-1"></i>
+                                <i class="bi bi-send me-1"></i>
                                 Invoice Type: <strong id="calc_invoice_type">Email + PDF</strong>
                             </div>
                         </div>
                     </div>
+                </div>
+            </form>
+        </section>
+
+        <!-- Separate Depot Fuel Refills & Baseline Restore Section -->
+        <section class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" id="depot-fuel-refills-section">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-2 mb-3">
+                <div>
+                    <span class="badge bg-info-subtle text-info-emphasis border px-3 py-1 rounded-pill small fw-bold mb-1">OPERATIONS ONLY</span>
+                    <h4 class="fw-bold mb-1" style="color: #0f3b57;">Depot Fuel Refills &amp; Baseline Restore</h4>
+                    <div class="small text-muted">Depot refuel intake &mdash; select vehicle type &amp; registration number, log receipt &amp; bay details for Admin review and Fleet Manager release.</div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                    <span class="badge bg-light text-dark border px-3 py-2 rounded-pill font-monospace" id="ops_fuel_summary_badge">0.0 L &bull; LKR 0</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" id="btn_ops_set_full_fuel">Set Return Fuel 100%</button>
+                </div>
+            </div>
+
+            <form action="staff.php" method="POST" id="depot_refuel_form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="record_depot_refuel">
+                <input type="hidden" name="active_booking_id" value="<?= (int)$active_booking['id'] ?>" class="js-active-booking-id">
+                <input type="hidden" name="vehicle_id" id="ops_vehicle_id_hidden" value="<?= (int)($active_booking['vehicle_id'] ?? 0) ?>">
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Booking ID (Completed)</label>
+                        <select name="booking_id" id="ops_booking_id" class="form-select">
+                            <option value="">Select completed booking...</option>
+                            <?php
+                            $completed_for_fuel = array_values(array_filter($all_bookings, static function ($row) {
+                                return strtolower((string)($row['booking_status'] ?? '')) === 'completed';
+                            }));
+                            foreach ($completed_for_fuel as $fb):
+                                $fb_model = trim((string)($fb['make'] ?? '') . ' ' . (string)($fb['model'] ?? ''));
+                                $fb_reg   = (string)($fb['registration_number'] ?? '');
+                                $fb_sel   = ((int)$fb['id'] === (int)($active_booking['id'] ?? 0)) ? 'selected' : '';
+                            ?>
+                                <option value="<?= (int)$fb['id'] ?>"
+                                        data-vehicle-id="<?= (int)($fb['vehicle_id'] ?? 0) ?>"
+                                        data-vehicle-model="<?= htmlspecialchars($fb_model) ?>"
+                                        data-reg-no="<?= htmlspecialchars($fb_reg) ?>"
+                                        <?= $fb_sel ?>>
+                                    #<?= (int)$fb['id'] ?> &mdash; <?= htmlspecialchars((string)($fb['booking_ref'] ?? '')) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Vehicle Model</label>
+                        <select name="vehicle_model" id="ops_vehicle_model" class="form-select">
+                            <option value="">Select vehicle model...</option>
+                            <?php
+                            $seen_models = [];
+                            foreach ($all_vehicles as $veh):
+                                $m_label = trim((string)($veh['make'] ?? '') . ' ' . (string)($veh['model'] ?? ''));
+                                if ($m_label === '' || isset($seen_models[$m_label])) continue;
+                                $seen_models[$m_label] = true;
+                                $sel_model = (trim((string)($active_booking['make'] ?? '') . ' ' . (string)($active_booking['model'] ?? '')) === $m_label) ? 'selected' : '';
+                            ?>
+                                <option value="<?= htmlspecialchars($m_label) ?>"
+                                        data-vehicle-id="<?= (int)$veh['id'] ?>"
+                                        data-reg-no="<?= htmlspecialchars((string)($veh['registration_number'] ?? '')) ?>"
+                                        <?= $sel_model ?>>
+                                    <?= htmlspecialchars($m_label) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Vehicle Reg #</label>
+                        <input type="text" name="vehicle_reg_no" id="ops_vehicle_reg_no" class="form-control font-monospace"
+                               placeholder="Type Reg # (e.g. WP CA-4821)"
+                               value="<?= htmlspecialchars((string)($active_booking['registration_number'] ?? '')) ?>">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Depot Refuel (Liters)</label>
+                        <input type="number" step="0.1" min="0" name="refuel_liters" id="ops_refuel_liters" class="form-control" placeholder="e.g. 12.5">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Refuel Receipt (LKR)</label>
+                        <input type="number" step="50" min="0" name="refuel_cost_lkr" id="ops_refuel_cost" class="form-control" placeholder="LKR">
+                    </div>
+                </div>
+
+                <div class="row g-3 align-items-end mt-1">
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label small fw-semibold">Station / Receipt Ref</label>
+                        <input type="text" name="refuel_note" id="ops_refuel_note" class="form-control" placeholder="e.g. IOC Negombo #441">
+                    </div>
+                    <div class="col-sm-6 col-lg-4">
+                        <label class="form-label small fw-semibold">Fuel Grade</label>
+                        <select name="fuel_grade" id="ops_fuel_grade" class="form-select">
+                            <option value="Auto Octane 95" selected>Auto Octane 95</option>
+                            <option value="Auto Octane 92">Auto Octane 92</option>
+                            <option value="Auto Diesel">Auto Diesel</option>
+                            <option value="Super Diesel">Super Diesel</option>
+                        </select>
+                    </div>
+                    <div class="col-sm-12 col-lg-4 d-grid d-lg-flex justify-content-lg-end">
+                        <button type="submit" class="btn btn-dark rounded-pill px-4 py-2 fw-semibold">
+                            <i class="bi bi-fuel-pump me-1"></i> Submit Depot Refuel
+                        </button>
+                    </div>
+                </div>
+
+                <div class="small text-muted mt-2">
+                    Submitted logs go to <strong>Admin</strong> for review &amp; <strong>Fleet Manager</strong> for release (no direct restore here).
                 </div>
             </form>
         </section>
@@ -1052,6 +1314,28 @@ window.SWIFTDRIVE_STAFF_CFG = {
         return localDraft || srvDraft || null;
     }
 
+    function syncBookingVehicleFields() {
+        const opt = bookingSelect.options[bookingSelect.selectedIndex];
+        const modelEl = document.getElementById('insp_vehicle_model');
+        const regEl = document.getElementById('insp_vehicle_reg');
+        const opsModel = document.getElementById('ops_vehicle_model');
+        const opsReg = document.getElementById('ops_vehicle_reg_no');
+        if (opt) {
+            const mVal = opt.dataset.vehicleModel || '';
+            const rVal = opt.dataset.regNo || '';
+            if (modelEl) modelEl.value = mVal;
+            if (regEl) regEl.value = rVal;
+            if (opsModel && mVal) {
+                const match = [...opsModel.options].find((o) => o.value.toLowerCase() === mVal.toLowerCase());
+                if (match) {
+                    opsModel.value = match.value;
+                    opsModel.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+            if (opsReg && rVal) opsReg.value = rVal;
+        }
+    }
+
     function restoreForBooking(bid) {
         const chosen = getBestDraft(bid);
         if (chosen) {
@@ -1066,13 +1350,17 @@ window.SWIFTDRIVE_STAFF_CFG = {
     const reqBid = (window.SWIFTDRIVE_STAFF_CFG && window.SWIFTDRIVE_STAFF_CFG.requestedBookingId) || 0;
     const targetBid = reqBid > 0 ? String(reqBid) : (store.lastBookingId ? String(store.lastBookingId) : String(bookingSelect.value));
 
-    if (targetBid && [...bookingSelect.options].some((o) => o.value === targetBid)) {
+    const validCompletedIds = new Set([...bookingSelect.options].map((o) => o.value).filter((v) => v && v !== '0'));
+    if (targetBid && validCompletedIds.has(targetBid)) {
         bookingSelect.value = targetBid;
+    } else if (validCompletedIds.size > 0) {
+        bookingSelect.value = [...validCompletedIds][0];
     }
     syncActiveBookingInputs();
 
     // Restore after staff.js attaches its listeners so staff.js cannot wipe out #12 values
     function runRestorePass() {
+        syncBookingVehicleFields();
         if (userTouchedCurrentBooking) return;
         restoreForBooking(bookingSelect.value);
     }
@@ -1092,6 +1380,7 @@ window.SWIFTDRIVE_STAFF_CFG = {
     form.addEventListener('change', (e) => {
         if (e.target === bookingSelect) {
             userTouchedCurrentBooking = false;
+            syncBookingVehicleFields();
             syncActiveBookingInputs();
             const st = readStore();
             st.lastBookingId = String(bookingSelect.value || '');
@@ -1140,6 +1429,271 @@ window.SWIFTDRIVE_STAFF_CFG = {
         }
         if (photoInput) photoInput.setCustomValidity('');
     });
+})();
+</script>
+<script>
+
+(function () {
+    const lInp = document.getElementById('insp_refuel_liters');
+    const cInp = document.getElementById('insp_refuel_cost');
+    const nInp = document.getElementById('insp_refuel_note');
+    const pInp = document.getElementById('insp_fuel_pickup');
+    const rInp = document.getElementById('insp_fuel_return');
+    const lOut = document.getElementById('refuel_liters_preview');
+    const cOut = document.getElementById('refuel_cost_preview');
+    const fOut = document.getElementById('fuel_levels_preview');
+    const nOut = document.getElementById('refuel_note_preview');
+    const opsBadge = document.getElementById('ops_fuel_summary_badge');
+    function syncRefuelPreview() {
+        const lit = (parseFloat(lInp && lInp.value || '0') || 0);
+        const cost = Math.round(parseFloat(cInp && cInp.value || '0') || 0);
+        if (lOut) lOut.textContent = lit.toFixed(1) + ' L';
+        if (cOut) cOut.textContent = 'LKR ' + cost.toLocaleString();
+        if (fOut) fOut.textContent = (pInp ? pInp.value : 100) + '% → ' + (rInp ? rInp.value : 100) + '%';
+        if (nOut && nInp) nOut.textContent = (nInp.value || '').trim() || '—';
+        if (opsBadge) opsBadge.textContent = lit.toFixed(1) + ' L • LKR ' + cost.toLocaleString();
+    }
+    [lInp, cInp, nInp, pInp, rInp].forEach((el) => {
+        if (el) { el.addEventListener('input', syncRefuelPreview); el.addEventListener('change', syncRefuelPreview); }
+    });
+    const fullBtn = document.getElementById('btn_fill_full_fuel');
+    const restoreChk = document.getElementById('insp_restore_fuel_100');
+    if (fullBtn && rInp) {
+        fullBtn.addEventListener('click', () => {
+            rInp.value = '100';
+            if (restoreChk) restoreChk.checked = true;
+            rInp.dispatchEvent(new Event('change', { bubbles: true }));
+            syncRefuelPreview();
+        });
+    }
+    syncRefuelPreview();
+})();
+
+</script>
+<script>
+(function () {
+    const modelSel = document.getElementById('ops_vehicle_model');
+    const hidVid = document.getElementById('ops_vehicle_id_hidden');
+    const regInp = document.getElementById('ops_vehicle_reg_no');
+    const litInp = document.getElementById('ops_refuel_liters');
+    const costInp = document.getElementById('ops_refuel_cost');
+    const badge = document.getElementById('ops_fuel_summary_badge');
+    const fullBtn = document.getElementById('btn_ops_set_full_fuel');
+    const retFuelInp = document.getElementById('insp_fuel_return');
+
+    function syncOpsBadge() {
+        const lit = parseFloat((litInp && litInp.value) || '0') || 0;
+        const cost = Math.round(parseFloat((costInp && costInp.value) || '0') || 0);
+        if (badge) badge.textContent = lit.toFixed(1) + ' L • LKR ' + cost.toLocaleString();
+    }
+
+    const opsBookingSel = document.getElementById('ops_booking_id');
+    function syncFromOpsBooking() {
+        if (!opsBookingSel) return;
+        const opt = opsBookingSel.options[opsBookingSel.selectedIndex];
+        if (!opt || !opt.value) return;
+        const bVid = opt.dataset.vehicleId || '';
+        const bModel = opt.dataset.vehicleModel || '';
+        const bReg = opt.dataset.regNo || '';
+        if (hidVid && bVid) hidVid.value = bVid;
+        if (modelSel && bModel) {
+            const match = [...modelSel.options].find((o) => o.value.toLowerCase() === bModel.toLowerCase());
+            if (match) {
+                modelSel.value = match.value;
+            } else {
+                const tmp = document.createElement('option');
+                tmp.value = bModel;
+                tmp.textContent = bModel;
+                tmp.dataset.vehicleId = bVid;
+                tmp.dataset.regNo = bReg;
+                modelSel.appendChild(tmp);
+                modelSel.value = bModel;
+            }
+        }
+        if (regInp) regInp.value = bReg;
+    }
+    if (opsBookingSel) {
+        opsBookingSel.addEventListener('change', syncFromOpsBooking);
+        syncFromOpsBooking();
+    }
+    if (modelSel) {
+        function syncVid() {
+            const opt = modelSel.options[modelSel.selectedIndex];
+            if (hidVid && opt && opt.dataset.vehicleId) {
+                hidVid.value = opt.dataset.vehicleId;
+            }
+            if (regInp && opt && opt.dataset.regNo && !regInp.value.trim()) {
+                regInp.value = opt.dataset.regNo;
+            }
+        }
+        modelSel.addEventListener('change', syncVid);
+        syncVid();
+    }
+    if (regInp) {
+        regInp.addEventListener('blur', () => {
+            regInp.value = (regInp.value || '').toUpperCase().trim();
+        });
+    }
+    [litInp, costInp].forEach((el) => {
+        if (el) {
+            el.addEventListener('input', syncOpsBadge);
+            el.addEventListener('change', syncOpsBadge);
+        }
+    });
+    if (fullBtn && retFuelInp) {
+        fullBtn.addEventListener('click', () => {
+            retFuelInp.value = '100';
+            retFuelInp.dispatchEvent(new Event('input', { bubbles: true }));
+            retFuelInp.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+    }
+    syncOpsBadge();
+})();
+</script>
+
+<script>
+(function () {
+    const form = document.getElementById('inspection_form');
+    const bookingSel = document.getElementById('insp_booking_id');
+    if (!form || !bookingSel) return;
+
+    const cfg = window.SWIFTDRIVE_STAFF_CFG || {};
+    const freeKmPerDay = Number(cfg.freeKmPerDay ?? 110);
+    const extraKmRate  = Number(cfg.extraKmRate ?? 60);
+    const fuelRate     = Number(cfg.fuelRate ?? 350);
+    const graceMins    = Number(cfg.graceMins ?? 60);
+    const latePerHr    = Number(cfg.latePerHr ?? 1500);
+
+    const pickupOdoEl  = document.getElementById('insp_pickup_odo');
+    const returnOdoEl  = document.getElementById('insp_return_odo');
+    const fuelPickEl   = document.getElementById('insp_fuel_pickup');
+    const fuelRetEl    = document.getElementById('insp_fuel_return');
+    const actualRetEl  = document.getElementById('insp_actual_return');
+    const stageEl      = document.getElementById('insp_stage');
+    const condTypeEl   = document.getElementById('insp_condition_type');
+    const condFeeEl    = document.getElementById('insp_condition_fee');
+
+    const daysBadge    = document.getElementById('calc_days_badge');
+    const mileageOut   = document.getElementById('calc_mileage_charge');
+    const fuelOut      = document.getElementById('calc_fuel_charge');
+    const lateOut      = document.getElementById('calc_late_charge');
+    const condOut      = document.getElementById('calc_condition_charge');
+    const extraOut     = document.getElementById('calc_total_extra');
+    const revisedOut   = document.getElementById('calc_revised_total');
+    const invTypeOut   = document.getElementById('calc_invoice_type');
+    const recipOut     = document.getElementById('invoice_recipient_preview');
+
+    function fmtLkr(val) {
+        return 'LKR ' + Math.round(Number(val) || 0).toLocaleString();
+    }
+
+    function parseLocalDt(val) {
+        if (!val) return null;
+        const m = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+        if (!m) {
+            const t = Date.parse(val);
+            return Number.isNaN(t) ? null : t;
+        }
+        return new Date(
+            Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+            Number(m[4]), Number(m[5]), 0
+        ).getTime();
+    }
+
+    function syncConditionFeeFromType() {
+        if (!condTypeEl || !condFeeEl) return;
+        const opt = condTypeEl.options[condTypeEl.selectedIndex];
+        if (!opt) return;
+        const preset = Number(opt.dataset.fee ?? 0);
+        if (condTypeEl.value === 'clean_normal') {
+            condFeeEl.value = '0';
+        } else if (preset > 0 && (Number(condFeeEl.value) || 0) === 0) {
+            condFeeEl.value = String(preset);
+        }
+    }
+
+    function computeAndRender() {
+        const opt = bookingSel.options[bookingSel.selectedIndex];
+        const days = Math.max(1, Number(opt && opt.dataset.days ? opt.dataset.days : 1));
+        const baseAmt = Math.max(0, Number(opt && opt.dataset.base ? opt.dataset.base : 0));
+        const fuelType = String((opt && opt.dataset.fuelType) || '').toLowerCase();
+        const category = String((opt && opt.dataset.category) || '').toLowerCase();
+        const modelName = String((opt && opt.dataset.vehicleModel) || '').toLowerCase();
+        const isEv = ['ev', 'electric', 'battery', 'bev'].includes(fuelType)
+            || ['ev', 'electric'].includes(category)
+            || /\b(ev|electric|tesla|leaf|ioniq|taycan)\b/i.test(modelName);
+
+        const isReturn = !stageEl || stageEl.value === 'return';
+
+        const pOdo = Math.max(0, Number(pickupOdoEl && pickupOdoEl.value || 0));
+        const rOdo = Math.max(0, Number(returnOdoEl && returnOdoEl.value || 0));
+        const drivenKm = (isReturn && rOdo > pOdo) ? (rOdo - pOdo) : 0;
+        const allowedKm = Math.round(days * freeKmPerDay);
+        const extraKm = Math.max(0, drivenKm - allowedKm);
+        const mileageChg = isReturn ? extraKm * extraKmRate : 0;
+
+        const pFuel = Math.max(0, Math.min(100, Number(fuelPickEl && fuelPickEl.value || 100)));
+        const rFuel = Math.max(0, Math.min(100, Number(fuelRetEl && fuelRetEl.value || 100)));
+        const fuelShortage = isEv ? 0 : Math.max(0, pFuel - rFuel);
+        const fuelChg = isReturn ? fuelShortage * fuelRate : 0;
+
+        let lateChg = 0;
+        const retDayRaw = opt && opt.dataset.returnDate ? String(opt.dataset.returnDate).slice(0, 10) : '';
+        const schedRaw = retDayRaw ? (retDayRaw + 'T18:00') : '';
+        const actualRaw = actualRetEl && actualRetEl.value ? actualRetEl.value : '';
+        const schedTs = parseLocalDt(schedRaw);
+        const actualTs = parseLocalDt(actualRaw);
+        if (isReturn && schedTs !== null && actualTs !== null && actualTs > schedTs) {
+            const lateMins = (actualTs - schedTs) / 60000;
+            const billableHrs = Math.ceil(lateMins / 60);
+            lateChg = billableHrs * latePerHr;
+        }
+
+        const condChg = Math.max(0, Number(condFeeEl && condFeeEl.value || 0));
+        const totalExtra = mileageChg + fuelChg + lateChg + condChg;
+        const revisedTotal = baseAmt + totalExtra;
+
+        if (daysBadge) daysBadge.textContent = days + 'd';
+        if (mileageOut) mileageOut.textContent = fmtLkr(mileageChg);
+        if (fuelOut) fuelOut.textContent = fmtLkr(fuelChg);
+        if (lateOut) lateOut.textContent = fmtLkr(lateChg);
+        if (condOut) condOut.textContent = fmtLkr(condChg);
+        if (extraOut) extraOut.textContent = fmtLkr(totalExtra);
+        if (revisedOut) revisedOut.textContent = fmtLkr(revisedTotal);
+
+        const checkedMode = form.querySelector('input[name="invoice_delivery_mode"]:checked');
+        const modeVal = checkedMode ? checkedMode.value : 'email_pdf';
+        if (invTypeOut) {
+            invTypeOut.textContent = modeVal === 'whatsapp_sms'
+                ? 'WhatsApp / SMS'
+                : (modeVal === 'portal_download' ? 'Customer Portal' : 'Email + PDF');
+        }
+        if (recipOut && opt) {
+            recipOut.textContent = modeVal === 'whatsapp_sms'
+                ? (opt.dataset.phone || '')
+                : (opt.dataset.email || '');
+        }
+    }
+
+    if (condTypeEl) {
+        condTypeEl.addEventListener('change', () => {
+            syncConditionFeeFromType();
+            computeAndRender();
+        });
+    }
+    [pickupOdoEl, returnOdoEl, fuelPickEl, fuelRetEl, actualRetEl, stageEl, condFeeEl, bookingSel].forEach((el) => {
+        if (el) {
+            el.addEventListener('input', computeAndRender);
+            el.addEventListener('change', computeAndRender);
+        }
+    });
+    form.querySelectorAll('input[name="invoice_delivery_mode"]').forEach((r) => {
+        r.addEventListener('change', computeAndRender);
+    });
+
+    computeAndRender();
+    setTimeout(computeAndRender, 200);
+    setTimeout(computeAndRender, 600);
 })();
 </script>
 <script src="../assets/js/staff.js?v=merged_v9"></script>

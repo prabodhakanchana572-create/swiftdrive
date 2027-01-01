@@ -4,7 +4,7 @@
  */
 
 if (!function_exists('swiftdrive_adjust_vehicle_units')) {
-    function swiftdrive_adjust_vehicle_units(int $vehicle_id, string $old_status, string $new_status): void {
+    function swiftdrive_adjust_vehicle_units(int $vehicle_id, string $old_status, string $new_status, bool $force_release_on_complete = false): void {
         if ($vehicle_id <= 0 || !function_exists('has_db_connection') || !has_db_connection()) {
             return;
         }
@@ -23,7 +23,13 @@ if (!function_exists('swiftdrive_adjust_vehicle_units')) {
         if (!$was_held && $is_held) {
             $delta = -1; // Reserve 1 unit
         } elseif ($was_held && !$is_held) {
-            $delta = 1;  // Return/release 1 unit
+            if ($new_s === 'completed' && !$force_release_on_complete) {
+                // Do not auto-increment vehicle inventory on Mark Returned;
+                // Fleet Manager Restore Vehicle controls inventory release.
+                $delta = 0;
+            } else {
+                $delta = 1;  // Release 1 unit (e.g. cancelled)
+            }
         }
 
         if ($delta === 0) {

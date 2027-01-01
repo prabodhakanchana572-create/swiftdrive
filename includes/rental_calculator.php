@@ -73,13 +73,7 @@ if (!function_exists('swiftdrive_scheduled_return_datetime')) {
         if ($d === '') {
             $d = date('Y-m-d');
         }
-        $t = trim($return_time);
-        if ($t === '' || $t === '00:00:00' || $t === '00:00' || $t === '04:30:00' || $t === '04:30' || $t === '05:00:00' || $t === '05:00') {
-            $t = '18:00:00';
-        } elseif (strlen($t) === 5) {
-            $t .= ':00';
-        }
-        return $d . ' ' . $t;
+        return $d . ' 18:00:00';
     }
 }
 
@@ -89,7 +83,11 @@ if (!function_exists('swiftdrive_parse_timestamp')) {
         if ($v === '' || $v === '0000-00-00' || $v === '0000-00-00 00:00:00') {
             return null;
         }
-        $dt = date_create($v);
+        $tz = new DateTimeZone('Asia/Colombo');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+            $v .= ' 18:00:00';
+        }
+        $dt = date_create($v, $tz);
         if ($dt === false) {
             $ts = strtotime($v);
             return ($ts === false) ? null : $ts;
@@ -155,11 +153,9 @@ if (!function_exists('swiftdrive_calculate_return_settlement')) {
 
         if ($sched_ts !== null && $actual_ts !== null && $actual_ts > $sched_ts) {
             $late_mins = ($actual_ts - $sched_ts) / 60.0;
-            if ($late_mins > $grace_mins) {
-                $billable_mins = $late_mins - $grace_mins;
-                $late_hours = (float)ceil($billable_mins / 60.0);
-                $late_penalty = round($late_hours * $late_rate, 2);
-            }
+            $billable_mins = $late_mins;
+            $late_hours = (float)ceil($billable_mins / 60.0);
+            $late_penalty = round($late_hours * $late_rate, 2);
         }
 
         $damage = max(0.0, round((float)($input['damage_penalty_lkr'] ?? 0.0), 2));
@@ -197,6 +193,34 @@ if (!function_exists('swiftdrive_calculate_return_settlement')) {
             'extra_total_lkr' => $extra_total,
             'base_amount_lkr' => round($base_amount, 2),
             'estimated_total_lkr' => round($base_amount + $extra_total, 2),
+        ];
+    }
+}
+
+if (!function_exists('swiftdrive_compute_fuel_shortage_penalty')) {
+    /**
+     * Computes fuel shortage percentage and LKR penalty using the active merged rate
+     * (EV vehicles are exempt from fuel shortage penalties).
+     */
+    function swiftdrive_compute_fuel_shortage_penalty(
+        int $pickup_pct,
+        int $return_pct,
+        bool $is_ev = false,
+        ?float $rate_per_pct = null
+    ): array {
+        $p = max(0, min(100, $pickup_pct));
+        $r = max(0, min(100, $return_pct));
+        if ($is_ev) {
+            return ['shortage_pct' => 0, 'rate_per_pct' => 0.0, 'penalty_lkr' => 0.0];
+        }
+        $rate = $rate_per_pct !== null
+            ? max(0.0, $rate_per_pct)
+            : (float)swiftdrive_current_rate('fuel_penalty_per_pct', SWIFTDRIVE_FUEL_PENALTY_PER_PCT_LKR);
+        $shortage = max(0, $p - $r);
+        return [
+            'shortage_pct' => $shortage,
+            'rate_per_pct' => $rate,
+            'penalty_lkr'  => round($shortage * $rate, 2),
         ];
     }
 }

@@ -251,6 +251,8 @@ $kpis = [
     'total_users'        => 0,
     'new_inquiries'      => 0,
     'avg_rating'         => 0.0,
+    'fuel_shortage_lkr'  => 0.0,
+    'depot_refuel_lkr'   => 0.0,
 ];
 
 $staff_search = trim((string)($_GET['staff_q'] ?? ''));
@@ -260,6 +262,7 @@ $vehicles = [];
 $category_stats = [];
 $inquiries = [];
 $reviews = [];
+$fuel_logs = [];
 
 if (has_db_connection()) {
     $has_units_avail = swiftdrive_admin_has_col('vehicles', 'units_available');
@@ -282,6 +285,8 @@ if (has_db_connection()) {
         $kpis['total_revenue']    = (float)$rev_row['realized_rev'];
         $kpis['pending_revenue']  = (float)$rev_row['pipeline_rev'];
         $kpis['penalty_revenue']  = (float)$rev_row['penalty_rev'];
+        $fuel_rev_row = db_fetch_one("SELECT COALESCE(SUM(fuel_charge_lkr), 0) AS s FROM bookings");
+        $kpis['fuel_shortage_lkr']  = (float)($fuel_rev_row['s'] ?? 0);
         $kpis['total_bookings']   = (int)$rev_row['total_cnt'];
         $kpis['active_bookings']  = (int)$rev_row['active_cnt'];
         $kpis['pending_bookings'] = (int)$rev_row['pending_cnt'];
@@ -415,6 +420,38 @@ if (has_db_connection()) {
     }
 }
 
+if (has_db_connection() && swiftdrive_admin_has_table('fuel_logs')) {
+    $ref_sum = db_fetch_one("SELECT COALESCE(SUM(cost_lkr), 0) AS total_cost FROM fuel_logs");
+    $kpis['depot_refuel_lkr'] = (float)($ref_sum['total_cost'] ?? 0);
+    $fuel_logs = db_fetch_all("
+        SELECT fl.*,
+               v.make, v.model, v.registration_number,
+               COALESCE(
+                   NULLIF(TRIM(b.booking_ref), ''),
+                   (
+                       SELECT b2.booking_ref
+                       FROM bookings b2
+                       WHERE b2.vehicle_id = fl.vehicle_id
+                         AND (
+                             (fl.created_at IS NOT NULL AND b2.created_at IS NOT NULL
+                              AND ABS(TIMESTAMPDIFF(SECOND, b2.created_at, fl.created_at)) <= 86400)
+                             OR b2.booking_status IN ('active', 'completed', 'confirmed')
+                         )
+                       ORDER BY
+                           CASE WHEN fl.created_at IS NOT NULL AND b2.created_at IS NOT NULL
+                                THEN ABS(TIMESTAMPDIFF(SECOND, b2.created_at, fl.created_at))
+                                ELSE 999999999 END ASC,
+                           b2.id DESC
+                       LIMIT 1
+                   )
+               ) AS booking_ref
+        FROM fuel_logs fl
+        LEFT JOIN vehicles v ON v.id = fl.vehicle_id
+        LEFT JOIN bookings b ON b.id = fl.booking_id
+        ORDER BY fl.id DESC
+        LIMIT 10
+    ") ?: [];
+}
 $csrf_token = function_exists('csrf_token') ? csrf_token() : ($_SESSION['csrf_token'] ?? '');
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -585,6 +622,86 @@ require_once __DIR__ . '/../includes/header.php';
                     </button>
                 </div>
             </form>
+        </div>
+
+        <!-- Inventory Vehicle Fuel Refills & Restore -->
+        <div class="admin-panel-card mb-4 p-4" id="fuel-tracker">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                <div>
+                    <h2 class="h5 fw-bold mb-0" style="color: #0f3b57;">Inventory Vehicle Fuel Refills &amp; Restore</h2>
+                    <div class="small text-muted">Depot refuel receipts, vehicle fuel restoration logs, and quick restore actions</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge bg-info-subtle text-dark border px-3 py-2 rounded-pill">
+                        Logged Refills: <?= count($fuel_logs) ?>
+                    </span>
+                    <span class="badge bg-warning-subtle text-dark border px-3 py-2 rounded-pill">
+                        Depot Refuel Spend: LKR <?= number_format($kpis['depot_refuel_lkr'], 0) ?>
+                    </span>
+                </div>
+            </div>
+            <?php if (empty($fuel_logs)): ?>
+                <p class="text-muted small mb-0">No depot refuel or fuel restoration logs yet. Staff can attach refuel receipts inside the Return Inspection form.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Booking</th>
+                                <th>Vehicle</th>
+                                <th>Type</th>
+                                <th class="text-end">Liters</th>
+                                <th class="text-end">Receipt (LKR)</th>
+                                <th>Note</th>
+                                <th class="text-end">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($fuel_logs as $fl): ?>
+                                <tr>
+                                    <?php
+                                        $b_ref = trim((string)($fl['booking_ref'] ?? ''));
+                                        $b_id_val = (int)($fl['booking_id'] ?? 0);
+                                        $note_str = (string)($fl['station_or_note'] ?? '');
+                                        if ($b_ref === '' && preg_match('/\bSWD[-–—]?\d{4}[-–—]?[A-Z0-9]+\b/i', $note_str, $m)) {
+                                            $b_ref = strtoupper($m[0]);
+                                        }
+                                        if ($b_ref !== '') {
+                                            $b_display = htmlspecialchars($b_ref);
+                                        } elseif ($b_id_val > 0) {
+                                            $b_display = '#' . $b_id_val;
+                                        } else {
+                                            $b_display = '&mdash;';
+                                        }
+                                    ?>
+                                    <td class="font-monospace small"><?= $b_display ?></td>
+                                    <td class="small fw-semibold"><?= htmlspecialchars(trim(($fl['make'] ?? '') . ' ' . ($fl['model'] ?? ''))) ?></td>
+                                    <?php
+                                        $fl_type = strtolower((string)($fl['log_type'] ?? 'depot_refuel'));
+                                        $fl_label = match ($fl_type) {
+                                            'depot_refuel' => 'Depot Refuel',
+                                            'pickup_check' => 'Pickup Check',
+                                            'return_check' => 'Return Check',
+                                            default => ucwords(str_replace('_', ' ', $fl_type)),
+                                        };
+                                    ?>
+                                    <td class="small"><span class="badge bg-light text-dark border"><?= htmlspecialchars($fl_label) ?></span></td>
+                                    <td class="text-end small"><?= isset($fl['liters']) && $fl['liters'] !== null ? number_format((float)$fl['liters'], 1) : '—' ?></td>
+                                    <td class="text-end small fw-semibold">LKR <?= number_format((float)($fl['cost_lkr'] ?? 0), 0) ?></td>
+                                    <td class="small text-muted"><?= htmlspecialchars((string)($fl['station_or_note'] ?? '')) ?></td>
+                                    <td class="text-end">
+                                        <?php if (!empty($fl['restored_at'])): ?>
+                                            <span class="badge bg-success-subtle text-success border">Restored</span>
+                                        <?php else: ?>
+                                            <span class="badge bg-warning-subtle text-dark border">Pending Restore</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
         </div>
 
         <!-- Category Revenue & Utilization -->
